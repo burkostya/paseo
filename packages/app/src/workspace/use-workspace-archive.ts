@@ -1,14 +1,16 @@
 import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useToast } from "@/contexts/toast-context";
+import type { ToastApi } from "@/components/toast-host";
 import {
   confirmRiskyWorktreeArchive,
   DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS,
   readWorktreeArchiveRisk,
   type WorktreeArchiveWarningLabels,
 } from "@/git/worktree-archive-warning";
-import type { WorkspaceDescriptor } from "@/stores/session-store";
+import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { archiveWorkspaceWithUndo, supportsWorkspaceArchiveUndo } from "@/workspace/archive-undo";
@@ -16,12 +18,146 @@ import {
   archiveWorkspaceOptimistically,
   runWorkspaceArchiveAttempt,
   type WorkspaceArchiveTarget,
+  archiveWorkspaceSubtreeOptimistically,
+  type WorkspaceArchiveHierarchyClient,
 } from "@/workspace/workspace-archive";
+
+import { confirmDialog } from "@/utils/confirm-dialog";
 
 function purgeArchivedWorkspaceState(input: { serverId: string; workspaceId: string }): void {
   const workspaceKey = buildWorkspaceTabPersistenceKey(input);
   if (workspaceKey) {
     useWorkspaceLayoutStore.getState().purgeWorkspace(workspaceKey);
+  }
+}
+
+interface WorkspaceArchiveOperationFeedback {
+  t: TFunction;
+  toast: ToastApi;
+  warningLabels: WorktreeArchiveWarningLabels;
+  rootRisk: {
+    isDirty?: boolean | null;
+    aheadOfOrigin?: number | null;
+    diffStat?: { additions: number; deletions: number } | null;
+  };
+  onArchiveStarted: () => void;
+  onSetHiding?: (hiding: boolean) => void;
+}
+
+type WorkspaceHierarchyInspection = Awaited<
+  ReturnType<WorkspaceArchiveHierarchyClient["inspectWorkspaceSubtree"]>
+>;
+
+async function inspectWorkspaceHierarchyForArchive(input: {
+  client: WorkspaceArchiveHierarchyClient;
+  workspaceId: string;
+  feedback: Pick<WorkspaceArchiveOperationFeedback, "t" | "toast">;
+}): Promise<WorkspaceHierarchyInspection | null> {
+  try {
+    const inspection = await input.client.inspectWorkspaceSubtree(input.workspaceId, "archive");
+    if (inspection.error) {
+      input.feedback.toast.error(inspection.error);
+      return null;
+    }
+    return inspection;
+  } catch (error) {
+    input.feedback.toast.error(
+      error instanceof Error
+        ? error.message
+        : input.feedback.t("sidebar.workspace.toasts.archiveFailed"),
+    );
+    return null;
+  }
+}
+
+async function confirmWorkspaceHierarchyArchive(input: {
+  inspection: WorkspaceHierarchyInspection;
+  workspaceId: string;
+  workspaceName: string;
+  feedback: Pick<WorkspaceArchiveOperationFeedback, "t" | "warningLabels" | "rootRisk">;
+}): Promise<boolean> {
+  const descendantCount = Math.max(input.inspection.entries.length - 1, 0);
+  if (descendantCount > 0) {
+    const confirmed = await confirmDialog({
+      title: input.feedback.t("sidebar.workspace.confirmations.archiveSubtreeTitle"),
+      message: input.feedback.t("sidebar.workspace.confirmations.archiveSubtreeMessage", {
+        workspaceName: input.workspaceName,
+        descendantCount,
+      }),
+      confirmLabel: input.feedback.t("sidebar.workspace.confirmations.archiveSubtreeConfirm"),
+      cancelLabel: input.feedback.t("sidebar.workspace.confirmations.cancel"),
+      destructive: true,
+    });
+    if (!confirmed) return false;
+  }
+
+  const changingWorkspaceIds = new Set(input.inspection.changingWorkspaceIds);
+  for (const entry of input.inspection.entries) {
+    if (!changingWorkspaceIds.has(entry.workspaceId) || entry.workspaceKind !== "worktree") {
+      continue;
+    }
+    const rootFallback =
+      entry.workspaceId === input.workspaceId ? input.feedback.rootRisk : undefined;
+    const confirmed = await confirmRiskyWorktreeArchive(
+      {
+        workspaceName:
+          entry.workspaceName ??
+          (entry.workspaceId === input.workspaceId ? input.workspaceName : entry.workspaceId),
+        isDirty: entry.archiveHasUncommittedChanges ?? rootFallback?.isDirty,
+        aheadOfOrigin: entry.archiveUnpushedCommitCount ?? rootFallback?.aheadOfOrigin,
+        diffStat: entry.diffStat ?? rootFallback?.diffStat,
+      },
+      input.feedback.warningLabels,
+    );
+    if (!confirmed) return false;
+  }
+  return true;
+}
+
+async function executeWorkspaceHierarchyArchive(input: {
+  client: WorkspaceArchiveHierarchyClient;
+  serverId: string;
+  workspaceId: string;
+  expectedWorkspaceIds: readonly string[];
+  feedback: Pick<
+    WorkspaceArchiveOperationFeedback,
+    "t" | "toast" | "onArchiveStarted" | "onSetHiding"
+  >;
+}): Promise<void> {
+  input.feedback.onSetHiding?.(true);
+  try {
+    input.feedback.onArchiveStarted();
+    const result = await archiveWorkspaceSubtreeOptimistically({
+      client: input.client,
+      workspace: { serverId: input.serverId, workspaceId: input.workspaceId },
+      expectedWorkspaceIds: input.expectedWorkspaceIds,
+    });
+    if (!result.accepted) {
+      input.feedback.toast.error(
+        result.error ?? input.feedback.t("sidebar.workspace.toasts.archiveFailed"),
+      );
+      return;
+    }
+    for (const archivedWorkspaceId of input.expectedWorkspaceIds) {
+      if (!result.failedWorkspaceIds.includes(archivedWorkspaceId)) {
+        purgeArchivedWorkspaceState({ serverId: input.serverId, workspaceId: archivedWorkspaceId });
+      }
+    }
+    if (result.failedWorkspaceIds.length > 0) {
+      input.feedback.toast.error(
+        input.feedback.t("sidebar.workspace.toasts.archivePartial", {
+          failedCount: result.failedWorkspaceIds.length,
+        }),
+      );
+    }
+  } catch (error) {
+    input.feedback.toast.error(
+      error instanceof Error
+        ? error.message
+        : input.feedback.t("sidebar.workspace.toasts.archiveFailed"),
+    );
+  } finally {
+    input.feedback.onSetHiding?.(false);
   }
 }
 
@@ -121,10 +257,61 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
   const archive = useCallback(() => {
     void runWorkspaceArchiveAttempt({
       workspace: { serverId, workspaceId },
-      confirm: workspaceKind === "worktree" ? confirmWorktreeArchive : undefined,
+      confirm: async () => {
+        const client = getHostRuntimeStore().getClient(serverId);
+        const features = useSessionStore.getState().sessions[serverId]?.serverInfo?.features;
+        if (client && features?.workspaceHierarchy) {
+          const feedback = {
+            t,
+            toast,
+            warningLabels,
+            rootRisk: { diffStat },
+            onArchiveStarted: () => onArchiveStartedRef.current({ serverId, workspaceId }),
+            onSetHiding,
+          };
+          const inspection = await inspectWorkspaceHierarchyForArchive({
+            client,
+            workspaceId,
+            feedback,
+          });
+          if (!inspection) return false;
+          if (inspection.expectedWorkspaceIds.length > 1) {
+            if (
+              await confirmWorkspaceHierarchyArchive({
+                inspection,
+                workspaceId,
+                workspaceName: name,
+                feedback,
+              })
+            ) {
+              await executeWorkspaceHierarchyArchive({
+                client,
+                serverId,
+                workspaceId,
+                expectedWorkspaceIds: inspection.expectedWorkspaceIds,
+                feedback,
+              });
+            }
+            return false;
+          }
+        }
+        return workspaceKind !== "worktree" || confirmWorktreeArchive();
+      },
       archive: archiveWorkspaceRecord,
     });
-  }, [archiveWorkspaceRecord, confirmWorktreeArchive, serverId, workspaceId, workspaceKind]);
+  }, [
+    archiveWorkspaceRecord,
+    confirmWorktreeArchive,
+    diffStat,
+    name,
+    onSetHiding,
+    serverId,
+    t,
+    toast,
+    warningLabels,
+    workspaceId,
+    workspaceKind,
+  ]);
 
   return {
     archive,

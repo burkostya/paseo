@@ -1,3 +1,4 @@
+import equal from "fast-deep-equal";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import type { UserComposerAttachment } from "@/attachments/types";
@@ -320,6 +321,15 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
     [formState, retainLegacyUltracode],
   );
 
+  const clearAgentProfileFromUser = formState.clearAgentProfileFromUser;
+  const setDraftOptionFromUser = useCallback(
+    (name: string, value: unknown) => {
+      if (!equal(draftShownOptions[name], value)) clearAgentProfileFromUser();
+      return setDraftOption(name, value);
+    },
+    [clearAgentProfileFromUser, draftShownOptions, setDraftOption],
+  );
+
   const commandDraft = useMemo(
     () =>
       buildDraftCommandTarget({
@@ -360,7 +370,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
         effectiveModelId,
         optionControls: draftOptionControls,
         options: draftShownOptions,
-        onSetOption: setDraftOption,
+        onSetOption: setDraftOptionFromUser,
         onApplyAgentProfile: applyDraftAgentProfile,
         context: composerOptions.context ?? "draft",
         metadata,
@@ -377,7 +387,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
     draftOptionControls,
     draftOptions,
     draftShownOptions,
-    setDraftOption,
+    setDraftOptionFromUser,
     setDraftThinking,
     applyDraftAgentProfile,
     formState,

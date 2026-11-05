@@ -7,6 +7,7 @@ import pino from "pino";
 import {
   createPaseoDaemon,
   type PaseoDaemonConfig,
+  type PaseoDaemonDependencies,
   type PaseoOpenAIConfig,
   type PaseoSpeechConfig,
 } from "../bootstrap.js";
@@ -37,6 +38,7 @@ interface TestPaseoDaemonOptions {
   daemonStatusRpcCapability?: boolean;
   relayConfigCapability?: boolean;
   agentClients?: Partial<Record<AgentProvider, AgentClient>>;
+  agentMessageSchedule?: PaseoDaemonDependencies["agentMessageSchedule"];
   providerOverrides?: PaseoDaemonConfig["providerOverrides"];
   providerCatalogRefreshTimeoutMs?: PaseoDaemonConfig["providerCatalogRefreshTimeoutMs"];
   paseoHomeRoot?: string;
@@ -118,6 +120,7 @@ export async function createTestPaseoDaemon(
       getTailscaleNetwork: options.getTailscaleNetwork,
       builtinPlugins: options.builtinPlugins ?? new BuiltinPluginLoader(undefined, []),
       lazyTerminalWorker: options.lazyTerminalWorker ?? true,
+      agentMessageSchedule: options.agentMessageSchedule,
       serverFeatureOverrides: {
         daemonStatusRpc: options.daemonStatusRpcCapability,
         relayConfig: options.relayConfigCapability,

@@ -1122,6 +1122,8 @@ function AgentProfilePickerRowView({
     <ModelBrowserRow
       label={row.name}
       description={row.summary}
+      selected={row.selected}
+      selectionIndicator
       tone="elevated"
       active={activeKey === rowKey}
       activeItemRef={activeItemRef}
@@ -1135,9 +1137,7 @@ function AgentProfilePickerRowView({
 }
 
 /**
- * Pinned above the provider list. Rows are actions, not selections: applying a
- * profile writes its values into the composer and nothing stays bound to it, so
- * there is no checkmark and no active row to show.
+ * Profiles appear above the provider list and indicate the profile bound to the composer.
  */
 function AgentProfilesPickerSection({
   rows,

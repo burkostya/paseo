@@ -41,12 +41,14 @@ export function useDragReorderState<T>({
   data,
   keyExtractor,
   onDragEnd,
+  onDragEndEvent,
   onDragBegin,
   disabled = false,
 }: {
   data: T[];
   keyExtractor: (item: T, index: number) => string;
   onDragEnd?: (items: T[], movedKey: string) => void;
+  onDragEndEvent?: (items: T[], event: DragEndEvent) => void;
   onDragBegin?: () => void;
   disabled?: boolean;
 }): DragReorderState<T> {
@@ -86,6 +88,11 @@ export function useDragReorderState<T>({
             overId: over ? String(over.id) : null,
             keyExtractor,
           });
+      if (onDragEndEvent) {
+        dispatch({ type: "clear" });
+        if (!disabled) onDragEndEvent(reordered ?? items, event);
+        return;
+      }
       if (!reordered) {
         dispatch({ type: "clear" });
         return;
@@ -94,7 +101,7 @@ export function useDragReorderState<T>({
       dispatch({ type: "drop", dropped: { order: reordered.map(keyExtractor), replaces: keys } });
       onDragEnd?.(reordered, activeId);
     },
-    [disabled, items, keyExtractor, keys, onDragEnd],
+    [disabled, items, keyExtractor, keys, onDragEnd, onDragEndEvent],
   );
 
   return {

@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 
 import type { Logger } from "pino";
 import { z } from "zod";
+import { DiffComparisonSchema, DiffComparisonV2Schema } from "@getpaseo/protocol/messages";
 
 import { writeJsonFileAtomic } from "./atomic-file.js";
 import { applyRecordPatch } from "./record-patch.js";
@@ -22,6 +23,8 @@ const UntrustedWorkspaceSourceSchema = z.object({
 });
 
 const PersistedProjectRecordSchema = z.object({
+  diffComparison: DiffComparisonSchema.optional(),
+  diffComparisonV2: DiffComparisonV2Schema.optional(),
   projectId: z.string(),
   rootPath: z.string(),
   kind: z.enum(["git", "non_git"]),
@@ -51,6 +54,8 @@ const PersistedProjectRecordSchema = z.object({
 });
 
 const PersistedWorkspaceRecordSchema = z.object({
+  diffComparison: DiffComparisonSchema.optional(),
+  diffComparisonV2: DiffComparisonV2Schema.optional(),
   parentWorkspaceId: z.string().optional(),
   workspaceId: z.string(),
   projectId: z.string(),
@@ -108,6 +113,13 @@ const PersistedWorkspaceRecordSchema = z.object({
   labels: z.array(z.string()).optional(),
   // Plugin-owned data. Paseo stores it and never reads a key.
   metadata: z.record(z.string(), z.custom<JsonValue>()).default({}),
+  // Manual sidebar hierarchy. Absent on records written by older daemons; null means root.
+  // COMPAT(workspaceHierarchy): added in v0.8.0, remove optional after 2027-09-13.
+  hierarchyParentWorkspaceId: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
   untrustedSource: UntrustedWorkspaceSourceSchema.optional(),
   // Public discovery visibility. Contents retain their ordinary lifecycle.
   background: z.boolean().optional().default(false),
@@ -173,6 +185,10 @@ export interface WorkspaceRegistry {
     workspaceId: string,
     updater: (record: PersistedWorkspaceRecord) => PersistedWorkspaceRecord,
   ): Promise<PersistedWorkspaceRecord | null>;
+  setWorkspaceParent(input: {
+    workspaceId: string;
+    parentWorkspaceId: string | null;
+  }): Promise<PersistedWorkspaceRecord | null>;
   upsert(record: PersistedWorkspaceRecord, context?: WorkspaceMutationContext): Promise<void>;
   /**
    * Hold `workspace_update` broadcasts for an already-active workspace until `publishUpsert`
@@ -212,7 +228,7 @@ type RegistryRecord = PersistedProjectRecord | PersistedWorkspaceRecord;
 class FileBackedRegistry<TRecord extends RegistryRecord> {
   private readonly filePath: string;
   protected readonly logger: Logger;
-  private readonly schema: z.ZodType<TRecord, unknown>;
+  protected readonly schema: z.ZodType<TRecord, unknown>;
   private readonly getId: (record: TRecord) => string;
   private readonly activeIds = new Set<string>();
   private loaded = false;
@@ -308,6 +324,10 @@ class FileBackedRegistry<TRecord extends RegistryRecord> {
     });
   }
 
+  protected decodeRecords(input: unknown): TRecord[] {
+    return z.array(this.schema).parse(input);
+  }
+
   private async load(): Promise<void> {
     if (this.loaded) {
       return;
@@ -316,7 +336,7 @@ class FileBackedRegistry<TRecord extends RegistryRecord> {
     this.cache.clear();
     try {
       const raw = await fs.readFile(this.filePath, "utf8");
-      const parsed = z.array(this.schema).parse(JSON.parse(raw));
+      const parsed = this.decodeRecords(JSON.parse(raw));
       for (const record of parsed) {
         this.cache.set(this.getId(record), record);
       }
@@ -576,6 +596,31 @@ export class FileBackedWorkspaceRegistry
     });
   }
 
+  // COMPAT(workspaceHierarchyPlacement): fork v0.15.2 used parentWorkspaceId for placement.
+  // Remove this reader after 2027-11-30 once supported installations have rewritten the file.
+  protected override decodeRecords(input: unknown): PersistedWorkspaceRecord[] {
+    const records = z
+      .array(
+        z.looseObject({
+          parentWorkspaceId: z.string().nullable().optional(),
+          hierarchyParentWorkspaceId: z.string().nullable().optional(),
+        }),
+      )
+      .parse(input);
+    const legacy = records.some(
+      (record) =>
+        record.hierarchyParentWorkspaceId === undefined && record.parentWorkspaceId === null,
+    );
+    if (!legacy) return super.decodeRecords(records);
+    return super.decodeRecords(
+      records.map((record) => {
+        if (record.hierarchyParentWorkspaceId !== undefined) return record;
+        const { parentWorkspaceId, ...rest } = record;
+        return { ...rest, hierarchyParentWorkspaceId: parentWorkspaceId ?? null };
+      }),
+    );
+  }
+
   subscribeToMutations(
     listener: (mutation: WorkspaceMutation) => void | Promise<void>,
   ): () => void {
@@ -678,6 +723,77 @@ export class FileBackedWorkspaceRegistry
       this.resolveDeferredWaitersIfSettled(workspaceId);
     }
     return workspace;
+  }
+
+  async setWorkspaceParent(input: {
+    workspaceId: string;
+    parentWorkspaceId: string | null;
+  }): Promise<PersistedWorkspaceRecord | null> {
+    let changed = false;
+    const updated = await this.mutateCache((records) => {
+      const workspace = records.get(input.workspaceId);
+      if (!workspace) {
+        throw new Error("Workspace not found");
+      }
+      if (workspace.archivedAt) {
+        throw new Error("Archived workspace cannot be moved");
+      }
+
+      const parentId = input.parentWorkspaceId;
+      if (parentId !== null && parentId.length === 0) {
+        throw new Error("Parent workspace ID must be non-empty");
+      }
+      if (parentId === input.workspaceId) {
+        throw new Error("Workspace cannot be its own parent");
+      }
+      if (parentId) {
+        const parent = records.get(parentId);
+        if (!parent) {
+          throw new Error("Parent workspace not found");
+        }
+        if (parent.archivedAt) {
+          throw new Error("Archived workspace cannot be a parent");
+        }
+        if (parent.projectId !== workspace.projectId) {
+          throw new Error("Parent workspace must belong to the same project");
+        }
+
+        const visited = new Set<string>();
+        let currentId: string | null = parentId;
+        while (currentId) {
+          if (currentId === input.workspaceId) {
+            throw new Error("Workspace hierarchy cannot contain a cycle");
+          }
+          if (visited.has(currentId)) {
+            throw new Error("Workspace hierarchy contains a cycle");
+          }
+          visited.add(currentId);
+          currentId = records.get(currentId)?.hierarchyParentWorkspaceId ?? null;
+        }
+      }
+
+      const currentParentId = workspace.hierarchyParentWorkspaceId;
+      if (currentParentId === parentId) {
+        return workspace;
+      }
+      changed = true;
+      const next = this.schema.parse({
+        ...workspace,
+        hierarchyParentWorkspaceId: parentId,
+        updatedAt: new Date().toISOString(),
+      });
+      records.set(input.workspaceId, next);
+      return next;
+    });
+
+    if (updated && changed) {
+      await this.notifyMutation({
+        kind: "upsert",
+        workspaceId: input.workspaceId,
+        workspace: updated,
+      });
+    }
+    return updated;
   }
 
   override async upsert(
@@ -824,11 +940,42 @@ export class FileBackedWorkspaceRegistry
   }
 
   override async remove(workspaceId: string): Promise<void> {
-    const workspace = await this.removeIfPresent(workspaceId);
+    const changedChildren: PersistedWorkspaceRecord[] = [];
+    const workspace = await this.mutateCache((records) => {
+      const existing = records.get(workspaceId);
+      if (!existing) return null;
+      const existingParentId = existing.hierarchyParentWorkspaceId;
+      const existingParent = existingParentId ? records.get(existingParentId) : null;
+      // A stale parent link can survive older migrations or an interrupted removal. Do not
+      // recreate that dangling link when promoting children after removing this record.
+      const replacementParentId =
+        existingParent && existingParent.projectId === existing.projectId ? existingParentId : null;
+      for (const [id, child] of records) {
+        if (id === workspaceId || child.hierarchyParentWorkspaceId !== workspaceId) continue;
+        const childReplacementParentId =
+          child.projectId === existing.projectId ? replacementParentId : null;
+        const next = this.schema.parse({
+          ...child,
+          hierarchyParentWorkspaceId: childReplacementParentId,
+          updatedAt: new Date().toISOString(),
+        });
+        records.set(id, next);
+        changedChildren.push(next);
+      }
+      records.delete(workspaceId);
+      return existing;
+    });
     if (!workspace) return;
     this.clearAllDeferredHolds(workspaceId);
     try {
       await this.notifyMutation({ kind: "remove", workspaceId, workspace });
+      for (const child of changedChildren) {
+        await this.notifyMutation({
+          kind: "upsert",
+          workspaceId: child.workspaceId,
+          workspace: child,
+        });
+      }
     } finally {
       this.resolveDeferredWaitersIfSettled(workspaceId);
     }
@@ -932,6 +1079,7 @@ export function resolveProjectDisplayName(record: PersistedProjectRecord): strin
 
 export function createPersistedWorkspaceRecord(input: {
   parentWorkspaceId?: string;
+  hierarchyParentWorkspaceId?: string | null;
   workspaceId: string;
   projectId: string;
   cwd: string;

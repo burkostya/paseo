@@ -257,7 +257,6 @@ describe("archiveByScope", () => {
       expect(result.archivedWorkspaceIds).toEqual([workspaceId]);
     },
   );
-
   test("workspace scope archives the record and removes the directory on last reference", async () => {
     const { tempDir, repoDir } = createGitRepo();
     const paseoHome = path.join(tempDir, ".paseo");

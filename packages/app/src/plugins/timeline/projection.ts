@@ -68,6 +68,7 @@ function sourceTimelineItem(item: StreamItem): AgentTimelineItem | null {
     case "turn_summary":
       return null;
   }
+  return null;
 }
 
 function transformSourceItem(

@@ -19,6 +19,11 @@ export type { MaterializedAgentProfile } from "./internal/materialize-profile";
 export type { AgentProfileSeed } from "./internal/profile-form-model";
 export { useAgentProfileEditor, type AgentProfileEditorControls } from "./agent-profile-editor";
 export { useAgentProfiles } from "./internal/use-agent-profiles";
+export { useAgentProfileIdentity } from "./internal/identity";
+export {
+  resolveAgentProfileIdentity,
+  type AgentProfileIdentity,
+} from "./internal/resolve-identity";
 export {
   useAgentProfilePicker,
   type AgentProfileApplyTarget,

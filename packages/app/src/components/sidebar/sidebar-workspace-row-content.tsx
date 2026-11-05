@@ -1,9 +1,19 @@
 import { memo, useMemo, useCallback, useState, type ReactNode } from "react";
-import { Text, View, type ViewStyle } from "react-native";
+import { useTranslation } from "react-i18next";
+import { Text, View, type GestureResponderEvent, type ViewStyle } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Check, CircleAlert, Folder, FolderGit2, Monitor } from "lucide-react-native";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  Folder,
+  FolderGit2,
+  Monitor,
+} from "lucide-react-native";
 import { bySizing } from "@/components/ui/control-geometry";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import {
   WorkspaceMetaRow,
@@ -41,12 +51,15 @@ const needsInputColorMapping = (theme: Theme) => ({
   color: theme.colors.surface0,
   fill: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,
 });
+const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const checkedIconMapping = (theme: Theme) => ({
   color: theme.colors.accentForeground,
 });
 
 const ThemedCheck = withUnistyles(Check);
 const ThemedCircleAlert = withUnistyles(CircleAlert);
+const ThemedChevronDown = withUnistyles(ChevronDown);
+const ThemedChevronRight = withUnistyles(ChevronRight);
 
 export function SidebarWorkspaceRowFrame({
   workspace,
@@ -117,6 +130,9 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   reserveIdleStatusIndicatorSpace = true,
   titleEditor = null,
   children,
+  hasChildren = false,
+  expanded = true,
+  onToggleCollapsed,
 }: {
   workspace: SidebarWorkspaceEntry;
   hostBadge?: HostBadgeModel | null;
@@ -138,7 +154,11 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   /** Takes the title's place, in a box exactly one title line tall, while renaming in place. */
   titleEditor?: ReactNode;
   children?: ReactNode;
+  hasChildren?: boolean;
+  expanded?: boolean;
+  onToggleCollapsed?: () => void;
 }) {
+  const { t } = useTranslation();
   const {
     settings: { workspaceTitleSource },
   } = useAppSettings();
@@ -153,6 +173,14 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
       isCreating && styles.workspaceBranchTextCreating,
     ],
     [isHovered, isBulkSelected, isCreating],
+  );
+  const treeToggleAccessibilityState = useMemo(() => ({ expanded }), [expanded]);
+  const handleTreeTogglePress = useCallback(
+    (event: GestureResponderEvent) => {
+      event.stopPropagation();
+      onToggleCollapsed?.();
+    },
+    [onToggleCollapsed],
   );
 
   let leadingVisual: ReactNode;
@@ -186,7 +214,47 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   return (
     <View style={styles.workspaceRowContent}>
       <View style={styles.workspaceRowMain}>
-        {leadingVisual}
+        {hasChildren ? (
+          <PressHighlight
+            accessibilityRole="button"
+            accessibilityLabel={
+              expanded
+                ? t("sidebar.workspace.hierarchy.collapse")
+                : t("sidebar.workspace.hierarchy.expand")
+            }
+            accessibilityState={treeToggleAccessibilityState}
+            hitSlop={6}
+            onPress={handleTreeTogglePress}
+            style={styles.workspaceTreeToggle}
+            highlightStyle={styles.workspaceTreeTogglePressed}
+          >
+            {expanded ? (
+              <ThemedChevronDown size={14} uniProps={foregroundMutedColorMapping} />
+            ) : (
+              <ThemedChevronRight size={14} uniProps={foregroundMutedColorMapping} />
+            )}
+          </PressHighlight>
+        ) : (
+          <View style={styles.workspaceTreeTogglePlaceholder} />
+        )}
+        {leadingProjectName ? (
+          <ProjectStatusIndicator
+            iconDataUri={leadingProjectIconDataUri}
+            displayName={leadingProjectName}
+            projectViewKey={workspace.projectViewKey}
+            statusBucket={workspace.statusBucket}
+            backdrop={backdrop}
+            loading={isLoading}
+            testID={`sidebar-row-project-icon-${workspace.workspaceKey}`}
+          />
+        ) : (
+          <WorkspaceStatusIndicator
+            bucket={workspace.statusBucket}
+            workspaceKind={workspace.workspaceKind}
+            loading={isLoading}
+            reserveIdleSpace={reserveIdleStatusIndicatorSpace}
+          />
+        )}
         <View style={styles.workspaceContentColumn}>
           <View style={styles.workspaceTitleRow}>
             {titleEditor ? (
@@ -553,6 +621,22 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "flex-start",
     gap: theme.spacing[2],
     width: "100%",
+  },
+  workspaceTreeToggle: {
+    width: theme.iconSize.md,
+    height: theme.iconSize.md,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  workspaceTreeTogglePressed: {
+    backgroundColor: theme.colors.interactionHighlight,
+    borderRadius: theme.borderRadius.sm,
+  },
+  workspaceTreeTogglePlaceholder: {
+    width: theme.iconSize.md,
+    height: theme.iconSize.md,
+    flexShrink: 0,
   },
   workspaceContentColumn: {
     flex: 1,

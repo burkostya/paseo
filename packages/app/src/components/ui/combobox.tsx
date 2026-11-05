@@ -265,6 +265,7 @@ export interface ComboboxItemProps {
   elevated?: boolean;
   onPress: () => void;
   testID?: string;
+  dataSet?: Record<string, string>;
 }
 
 export function ComboboxItem({
@@ -282,6 +283,7 @@ export function ComboboxItem({
   elevated,
   onPress,
   testID,
+  dataSet,
 }: ComboboxItemProps): ReactElement {
   let leadingContent: ReactElement | null = null;
   if (leadingSlot) {

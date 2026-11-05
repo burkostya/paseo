@@ -58,6 +58,7 @@ const recoverable = {
   },
   phase: "ready",
   error: null,
+  failedWorkspaceIds: [],
 } as const satisfies WorkspaceRecoveryModel;
 
 describe("resolveWorkspaceRouteState", () => {
@@ -148,6 +149,7 @@ describe("resolveWorkspaceRouteState", () => {
       ...recoverable,
       phase: "failed" as const,
       error: "Project root is missing",
+      failedWorkspaceIds: [],
     };
     expect(resolve({ recovery: failed })).toMatchObject({
       kind: "archived",

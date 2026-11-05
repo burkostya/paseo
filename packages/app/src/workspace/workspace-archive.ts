@@ -64,6 +64,38 @@ export interface OptimisticWorkspaceArchive {
   done: Promise<WorkspaceArchiveOutcome>;
 }
 
+export interface WorkspaceArchiveHierarchyClient extends WorkspaceArchiveClient {
+  archiveWorkspaceSubtree: (
+    workspaceId: string,
+    expectedWorkspaceIds: readonly string[],
+  ) => Promise<{
+    accepted: boolean;
+    error: string | null;
+    results: Array<{
+      workspaceId: string;
+      status: "succeeded" | "unchanged" | "failed";
+      error: string | null;
+    }>;
+  }>;
+  inspectWorkspaceSubtree: (
+    workspaceId: string,
+    action: "archive" | "restore",
+  ) => Promise<{
+    workspaceId: string;
+    error: string | null;
+    entries: Array<{
+      workspaceId: string;
+      workspaceName?: string;
+      workspaceKind?: "local_checkout" | "worktree" | "directory";
+      archiveHasUncommittedChanges?: boolean | null;
+      archiveUnpushedCommitCount?: number | null;
+      diffStat?: { additions: number; deletions: number } | null;
+    }>;
+    expectedWorkspaceIds: string[];
+    changingWorkspaceIds: string[];
+  }>;
+}
+
 interface OptimisticWorkspaceArchiveSnapshot {
   workspace: WorkspaceDescriptor | null;
   archivedAgentIds: ReadonlySet<string>;
@@ -234,6 +266,75 @@ export async function undoWorkspaceArchiveOptimistically(input: {
     throw error;
   } finally {
     settleWorkspaceArchiveIntent(intent);
+  }
+}
+
+/**
+ * Hide every workspace in a daemon-inspected subtree while the archive request is in flight.
+ * Successful records stay hidden; records reported as failed are restored from their snapshots so
+ * a partial operation leaves the UI actionable for a retry.
+ */
+export async function archiveWorkspaceSubtreeOptimistically(input: {
+  client: WorkspaceArchiveHierarchyClient;
+  workspace: WorkspaceArchiveTarget;
+  expectedWorkspaceIds: readonly string[];
+}): Promise<{
+  accepted: boolean;
+  error: string | null;
+  failedWorkspaceIds: string[];
+}> {
+  const expectedWorkspaceIds = Array.from(
+    new Set([input.workspace.workspaceId, ...input.expectedWorkspaceIds]),
+  );
+  const snapshots = new Map(
+    expectedWorkspaceIds.map((workspaceId) => [
+      workspaceId,
+      hideWorkspaceOptimistically({ serverId: input.workspace.serverId, workspaceId }),
+    ]),
+  );
+  const restore = (workspaceIds: readonly string[]) => {
+    for (const workspaceId of workspaceIds) {
+      const snapshot = snapshots.get(workspaceId);
+      if (snapshot)
+        restoreOptimisticallyHiddenWorkspace({ serverId: input.workspace.serverId, snapshot });
+    }
+  };
+
+  try {
+    const payload = await input.client.archiveWorkspaceSubtree(
+      input.workspace.workspaceId,
+      expectedWorkspaceIds,
+    );
+    if (!payload.accepted) {
+      restore(expectedWorkspaceIds);
+      return {
+        accepted: false,
+        error: payload.error,
+        failedWorkspaceIds: expectedWorkspaceIds,
+      };
+    }
+
+    const resultByWorkspaceId = new Map(
+      payload.results.map((result) => [result.workspaceId, result]),
+    );
+    const failedWorkspaceIds = expectedWorkspaceIds.filter(
+      (workspaceId) =>
+        resultByWorkspaceId.get(workspaceId)?.status === "failed" ||
+        !resultByWorkspaceId.has(workspaceId),
+    );
+    restore(failedWorkspaceIds);
+    for (const [workspaceId, snapshot] of snapshots) {
+      if (!failedWorkspaceIds.includes(workspaceId)) settleWorkspaceArchiveIntent(snapshot.intent);
+    }
+    invalidateAgentHistory(input.workspace.serverId);
+    return {
+      accepted: true,
+      error: payload.error,
+      failedWorkspaceIds,
+    };
+  } catch (error) {
+    restore(expectedWorkspaceIds);
+    throw error;
   }
 }
 

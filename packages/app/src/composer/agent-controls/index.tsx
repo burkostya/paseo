@@ -143,6 +143,7 @@ interface ControlledAgentControlsProps {
 }
 
 export interface DraftAgentControlsProps {
+  selectedAgentProfileId?: string | null;
   providerDefinitions: AgentProviderDefinition[];
   selectedProvider: AgentProvider | null;
   modeOptions: AgentMode[];
@@ -1294,6 +1295,7 @@ export const AgentControls = memo(function AgentControls({
 });
 
 export function DraftAgentControls({
+  selectedAgentProfileId,
   showToolbar,
   draftId,
   serverId,
@@ -1361,6 +1363,7 @@ export function DraftAgentControls({
   const agentProfiles = useAgentProfilePicker({
     serverId: modelSelectorServerId,
     availableProviders: profileProviders,
+    selectedProfileId: selectedAgentProfileId,
     target: profileTarget,
   });
   const handleEditAgentProfiles = useEditAgentProfilesNavigation(

@@ -7,6 +7,8 @@ import {
   AgentStatusSchema,
   AgentTimelineItemPayloadSchema,
   ForgeWebSchema,
+  DiffComparisonSchema,
+  DiffComparisonV2Schema,
   WorkspaceGitHubRuntimePayloadSchema,
 } from "@getpaseo/protocol/messages";
 import { AgentProviderSchema } from "@getpaseo/protocol/provider-manifest";
@@ -236,6 +238,7 @@ const StoredAgentSnapshotSchema = z.strictObject({
   id: z.string(),
   provider: AgentProviderSchema,
   cwd: z.string(),
+  agentProfileId: z.string().nullable().optional(),
   workspaceId: z.string().optional(),
   model: z.string().nullable(),
   thinkingOptionId: z.string().nullable().optional(),
@@ -313,10 +316,25 @@ const WorkspaceGitRuntimeSchema = z
   .optional();
 
 const StoredWorkspaceSchema = z.strictObject({
-  parentWorkspaceId: z.string().optional(),
+  parentWorkspaceId: z.string().nullable().optional(),
   // Require both keys: a cursor without these values would preserve the wrong sort on reconnect.
   createdAt: IsoDateSchema.nullable(),
   lastUserMessageAt: IsoDateSchema.nullable(),
+  forkFieldsVersion: z.union([z.literal(2), z.literal(3)]).optional(),
+  hierarchyParentWorkspaceId: z.string().nullable().optional(),
+  diffComparison: DiffComparisonSchema.optional(),
+  diffComparisonOverride: DiffComparisonSchema.nullable().optional(),
+  projectDiffComparison: DiffComparisonSchema.optional(),
+  diffComparisonError: z.string().nullable().optional(),
+  diffComparisonV2: DiffComparisonV2Schema.optional(),
+  diffComparisonOverrideV2: DiffComparisonV2Schema.nullable().optional(),
+  projectDiffComparisonV2: DiffComparisonV2Schema.optional(),
+  diffComparisonResolvedBase: z.string().nullable().optional(),
+  diffComparisonBaseSource: z
+    .enum(["explicit", "pull_request", "worktree", "remote_head"])
+    .nullable()
+    .optional(),
+  diffComparisonWarning: z.string().nullable().optional(),
   id: z.string(),
   projectId: z.string(),
   projectDisplayName: z.string(),
@@ -351,10 +369,13 @@ const StoredWorkspaceSchema = z.strictObject({
 });
 
 const StoredProjectSchema = z.strictObject({
+  forkFieldsVersion: z.literal(2).optional(),
   projectId: z.string(),
   projectKey: z.string().optional(),
   projectDisplayName: z.string(),
   projectCustomName: z.string().nullable(),
+  diffComparison: DiffComparisonSchema.optional(),
+  diffComparisonV2: DiffComparisonV2Schema.optional(),
   projectCustomIconRevision: z.string().nullable(),
   projectIconRevision: z.string().optional(),
   projectRootPath: z.string(),
@@ -686,6 +707,7 @@ function serializeAgent(agent: Agent): StoredAgent {
     id: agent.id,
     provider: agent.provider,
     cwd: agent.cwd,
+    agentProfileId: agent.agentProfileId,
     ...(agent.workspaceId ? { workspaceId: agent.workspaceId } : {}),
     model: agent.model,
     thinkingOptionId: agent.thinkingOptionId ?? null,
@@ -746,7 +768,20 @@ function deserializeAgent(serverId: string, stored: StoredAgent): Agent {
 }
 
 function restoreWorkspace(stored: StoredWorkspace): WorkspaceDescriptor {
-  return normalizeWorkspaceDescriptor({ ...stored, createdAt: stored.createdAt ?? undefined });
+  return normalizeWorkspaceDescriptor({
+    ...stored,
+    // COMPAT(workspaceHierarchyPlacement): remove legacy replica rows after 2027-11-30.
+    parentWorkspaceId: stored.forkFieldsVersion === 2 ? undefined : stored.parentWorkspaceId,
+    hierarchyParentWorkspaceId:
+      stored.forkFieldsVersion === 2
+        ? (stored.parentWorkspaceId ?? null)
+        : stored.hierarchyParentWorkspaceId,
+    createdAt: stored.createdAt ?? undefined,
+  });
+}
+
+function restoreProject(stored: StoredProject): ProjectDescriptor {
+  return normalizeProjectDescriptor(stored);
 }
 
 function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
@@ -754,6 +789,18 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
     parentWorkspaceId: workspace.parentWorkspaceId,
     createdAt: workspace.createdAt?.toISOString() ?? null,
     lastUserMessageAt: workspace.lastUserMessageAt?.toISOString() ?? null,
+    forkFieldsVersion: 3,
+    hierarchyParentWorkspaceId: workspace.hierarchyParentWorkspaceId,
+    diffComparison: workspace.diffComparison,
+    diffComparisonOverride: workspace.diffComparisonOverride,
+    projectDiffComparison: workspace.projectDiffComparison,
+    diffComparisonError: workspace.diffComparisonError,
+    diffComparisonV2: workspace.diffComparisonV2,
+    diffComparisonOverrideV2: workspace.diffComparisonOverrideV2,
+    projectDiffComparisonV2: workspace.projectDiffComparisonV2,
+    diffComparisonResolvedBase: workspace.diffComparisonResolvedBase,
+    diffComparisonBaseSource: workspace.diffComparisonBaseSource,
+    diffComparisonWarning: workspace.diffComparisonWarning,
     id: workspace.id,
     projectId: workspace.projectId,
     projectDisplayName: workspace.projectDisplayName,
@@ -797,10 +844,13 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
 
 function serializeProject(project: ProjectDescriptor): StoredProject {
   return {
+    forkFieldsVersion: 2,
     projectId: project.projectId,
     ...(project.projectKey ? { projectKey: project.projectKey } : {}),
     projectDisplayName: project.projectDisplayName,
     projectCustomName: project.projectCustomName,
+    diffComparison: project.diffComparison,
+    diffComparisonV2: project.diffComparisonV2,
     projectCustomIconRevision: project.projectCustomIconRevision ?? null,
     projectIconRevision: project.projectIconRevision,
     projectRootPath: project.projectRootPath,
@@ -939,7 +989,7 @@ function applyDirectoryRow(
     case "project": {
       const stored = parseStoredPayload(StoredProjectSchema, row.payload);
       if (stored.projectId !== row.id) throw new Error("Replica project row id mismatch");
-      result.projects.set(row.id, normalizeProjectDescriptor(stored));
+      result.projects.set(row.id, restoreProject(stored));
       return;
     }
     case "checkpoint":
@@ -990,9 +1040,12 @@ export class ReplicaCache {
   private readonly maxBytes: number;
   private totalBytes = 0;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private persistRetryScheduled = false;
   private writeQueue: Promise<void> = Promise.resolve();
+  private persistInFlight: Promise<boolean> | null = null;
   private preparePromise: Promise<void> | null = null;
   private storedIndexPromise: Promise<void> | null = null;
+  private persistFailureLogged = false;
 
   constructor(
     private readonly rowStore: ReplicaRowStore,
@@ -1037,7 +1090,7 @@ export class ReplicaCache {
       try {
         const stored = parseStoredPayload(StoredProjectSchema, projectRow.payload);
         if (stored.projectId !== projectRow.id) throw new Error("Replica project row id mismatch");
-        project = normalizeProjectDescriptor(stored);
+        project = restoreProject(stored);
       } catch {
         await this.deleteInvalidRow(projectRow);
       }
@@ -1097,14 +1150,10 @@ export class ReplicaCache {
     try {
       await this.prepareStore();
       while (this.activeServerIds.has(serverId)) {
-        // A read may only answer from rows the store already holds, so it waits for this host's
-        // accepted commits to land. A store that rejects them will keep rejecting them: fail closed
-        // rather than re-attempt the write on every pass. A write rejected for another host leaves
-        // this host's stored rows readable.
         const read: ReplicaRead = { serverId, kinds, ids, invalidated: false };
         this.activeReads.add(read);
         try {
-          if (!(await this.syncPending()) && this.hasPendingHostChanges(serverId)) return [];
+          if (!(await this.flushForRead(serverId))) return [];
           if (read.invalidated || this.hasPendingReadChanges(read)) continue;
           const rows = await this.rowStore.read(serverId, kinds, ids);
           if (
@@ -1301,27 +1350,44 @@ export class ReplicaCache {
   }
 
   async flush(): Promise<void> {
-    await this.syncPending();
-  }
-
-  /** Resolves to whether every pending change reached the store. */
-  private async syncPending(): Promise<boolean> {
-    const persisted = await this.persist();
+    await this.persist(true);
     await this.writeQueue.catch(() => undefined);
-    return persisted;
   }
 
   private async flushPending(): Promise<void> {
-    await this.persist();
+    await this.persist(true);
   }
 
-  private async persist(): Promise<boolean> {
+  private async flushForRead(serverId: string): Promise<boolean> {
+    if (this.persistInFlight) {
+      await this.persistInFlight;
+    }
+
+    if (this.hasPendingHostChanges(serverId)) {
+      if (!(await this.persist(false)) && this.hasPendingHostChanges(serverId)) return false;
+    }
+
+    await this.writeQueue.catch(() => undefined);
+    return !this.hasPendingHostChanges(serverId);
+  }
+
+  private async persist(force: boolean): Promise<boolean> {
+    const inFlight = this.persistInFlight;
+    if (inFlight) {
+      const succeeded = await inFlight;
+      if (!force || succeeded || !this.hasPendingChanges()) return succeeded;
+      if (this.persistInFlight === inFlight) this.persistInFlight = null;
+    }
+
     if (this.persistTimer) {
+      if (!force && this.persistRetryScheduled) return false;
       clearTimeout(this.persistTimer);
       this.persistTimer = null;
+      this.persistRetryScheduled = false;
     }
     if (!this.hasPendingChanges()) return true;
-    const write = this.writeQueue
+
+    const attempt = this.writeQueue
       .catch(() => undefined)
       .then(async () => {
         const pending = this.drainPendingChanges();
@@ -1346,19 +1412,22 @@ export class ReplicaCache {
           for (const serverId of baselines) {
             this.invalidatedHosts.delete(serverId);
           }
-        } catch {
+          this.persistFailureLogged = false;
+          return true;
+        } catch (error) {
           this.restorePendingChanges(pending);
-          if (this.hasPendingChanges()) this.schedulePersist();
+          if (this.hasPendingChanges()) this.schedulePersist(true);
+          this.reportPersistFailure(error);
           return false;
         }
-        return true;
       });
-    // The queue only sequences writes; every consumer decides for itself what a failure means.
-    this.writeQueue = write.then(
-      () => undefined,
-      () => undefined,
-    );
-    return write;
+    this.writeQueue = attempt.then(() => undefined);
+    this.persistInFlight = attempt;
+    try {
+      return await attempt;
+    } finally {
+      if (this.persistInFlight === attempt) this.persistInFlight = null;
+    }
   }
 
   private queueEntityDelete(serverId: string, kind: ReplicaRowKind, id: string): void {
@@ -1643,16 +1712,23 @@ export class ReplicaCache {
   }
 
   private prepareStore(): Promise<void> {
-    this.preparePromise ??= (async () => {
+    if (this.preparePromise) return this.preparePromise;
+
+    const preparePromise = (async () => {
       await this.rowStore.open();
       // COMPAT(replica-blob-cache): remove after 2026-11
       await this.clearLegacyCache().catch(() => undefined);
     })();
+    this.preparePromise = preparePromise.catch((error) => {
+      this.preparePromise = null;
+      throw error;
+    });
     return this.preparePromise;
   }
 
   private ensureStoredIndex(): Promise<void> {
-    this.storedIndexPromise ??= this.rowStore.readIndex().then(async (hosts) => {
+    if (this.storedIndexPromise) return this.storedIndexPromise;
+    const storedIndexPromise = this.rowStore.readIndex().then(async (hosts) => {
       this.storedRows.clear();
       this.hostBytes.clear();
       this.hostWriteOrder.clear();
@@ -1671,6 +1747,10 @@ export class ReplicaCache {
       }
       return undefined;
     });
+    this.storedIndexPromise = storedIndexPromise.catch((error) => {
+      this.storedIndexPromise = null;
+      throw error;
+    });
     return this.storedIndexPromise;
   }
 
@@ -1686,11 +1766,20 @@ export class ReplicaCache {
     return this.writeQueue;
   }
 
-  private schedulePersist(): void {
+  private schedulePersist(retry = false): void {
     if (this.persistTimer) return;
+    this.persistRetryScheduled = retry;
     this.persistTimer = setTimeout(() => {
       this.persistTimer = null;
+      this.persistRetryScheduled = false;
       void this.flushPending();
     }, PERSIST_DELAY_MS);
+  }
+
+  private reportPersistFailure(error: unknown): void {
+    if (this.persistFailureLogged) return;
+    this.persistFailureLogged = true;
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[ReplicaCache] Failed to persist local cache; retrying later: ${message}`);
   }
 }

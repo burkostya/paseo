@@ -1,4 +1,6 @@
 export const CLIENT_CAPS = {
+  vcsProviders: "vcs_providers",
+  workspaceHierarchyPlacement: "workspace_hierarchy_placement",
   terminalChunkedReplay: "terminal_chunked_replay",
   binaryChunkingV1: "binary_chunking_v1",
   helloRejection: "hello_rejection",

@@ -2,8 +2,10 @@ import { subscribeMobilePanelSelection } from "@/mobile-panels/selection";
 import { beforeEach, describe, expect, it } from "vitest";
 import { usePanelStore } from ".";
 import {
+  buildDiffBaseSelectionKey,
   DEFAULT_TREE_RAIL_WIDTH,
   migratePanelState,
+  setDiffBaseRefInState,
   selectIsAgentListOpen,
   selectIsCompactFileExplorerOpen,
   setMobilePanelTarget,
@@ -81,6 +83,47 @@ describe("panel-store migration", () => {
 
     expect(state.mobileView).toBeUndefined();
     expect(state.mobilePanel).toBeUndefined();
+  });
+
+  it("initializes persisted diff base selections for older state", () => {
+    const state = migratePanelState({}, 16);
+
+    expect(state.diffBaseRefByWorkspace).toEqual({});
+  });
+
+  it("preserves persisted diff base selections from v17", () => {
+    const state = migratePanelState(
+      { diffBaseRefByWorkspace: { "diff-base:key": "release/next" } },
+      17,
+    );
+
+    expect(state.diffBaseRefByWorkspace).toEqual({ "diff-base:key": "release/next" });
+  });
+});
+
+describe("panel-store diff base selection", () => {
+  it("scopes selections by host and workspace with cwd fallback", () => {
+    expect(
+      buildDiffBaseSelectionKey({
+        serverId: " host-a ",
+        workspaceId: " workspace-1 ",
+        cwd: "/repo/a",
+      }),
+    ).toBe("diff-base:server=host-a:workspace=workspace-1");
+    expect(
+      buildDiffBaseSelectionKey({
+        serverId: "host-b",
+        workspaceId: null,
+        cwd: "/repo/a/",
+      }),
+    ).toBe("diff-base:server=host-b:cwd=%2Frepo%2Fa");
+  });
+
+  it("stores a trimmed ref and removes it when Default is selected", () => {
+    const selected = setDiffBaseRefInState({}, "diff-base:key", " release/next ");
+    expect(selected).toEqual({ "diff-base:key": "release/next" });
+
+    expect(setDiffBaseRefInState(selected, "diff-base:key", null)).toEqual({});
   });
 });
 

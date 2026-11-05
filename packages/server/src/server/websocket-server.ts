@@ -6,6 +6,7 @@ import { type WorkspaceRuntimeStore } from "./workspace-runtime-store/index.js";
 import {
   createAgentMessageDelivery,
   type AgentMessageDelivery,
+  type AgentMessageSchedule,
 } from "./agent/agent-messages/index.js";
 import {
   sendPreparedPromptToAgent,
@@ -49,6 +50,7 @@ import {
   type ServerInfoStatusPayload,
   type ScriptStatusUpdateMessage,
   type SessionOutboundMessage,
+  type WorkspaceDescriptorPayload,
   type WSHelloMessage,
   type WSInboundMessage,
   WSInboundMessageSchema,
@@ -146,6 +148,7 @@ import type { DaemonRuntimeConfig } from "./session/daemon/daemon-session.js";
 import { DirectorySyncService } from "./directory-sync/index.js";
 import { OWNER_PERMISSIONS, type DaemonPermission } from "./authorization/index.js";
 import type { WorkspaceLabelService } from "./workspace-labels/index.js";
+import { WorkspaceHierarchyOperationCoordinator } from "./workspace-hierarchy-service.js";
 import {
   APPLICATION_SOCKET_LEASE_CHECK_INTERVAL_MS,
   ApplicationSocketLease,
@@ -208,6 +211,7 @@ interface WebSocketServerConfig {
   daemonStatusRpc?: boolean;
   relayConfig?: boolean;
   startPaused?: boolean;
+  agentMessageSchedule?: AgentMessageSchedule;
 }
 
 type WebSocketRuntimeMetrics = SessionRuntimeMetrics & CheckoutDiffMetrics;
@@ -392,6 +396,7 @@ function createNoopWorkspaceRegistry(): WorkspaceRegistry {
     listActive: async () => [],
     get: async () => null,
     update: async () => null,
+    setWorkspaceParent: async () => null,
     upsert: async () => {},
     archive: async () => false,
     remove: async () => {},
@@ -623,6 +628,7 @@ export class VoiceAssistantWebSocketServer {
   private readonly projectRegistry: ProjectRegistry;
   private readonly workspaceRegistry: WorkspaceRegistry;
   private readonly workspaceBaseBranch: WorkspaceBaseBranchService;
+  private readonly workspaceHierarchyCoordinator: WorkspaceHierarchyOperationCoordinator;
   private readonly workspaceLabelService: WorkspaceLabelService | null;
   private readonly scheduleService: ScheduleService;
   private readonly checkoutDiffManager: CheckoutDiffManager;
@@ -779,6 +785,7 @@ export class VoiceAssistantWebSocketServer {
     this.agentManager = agentManager;
     this.agentStorage = agentStorage;
     this.agentMessages = createAgentMessageDelivery({
+      schedule: wsConfig.agentMessageSchedule,
       tryRunOutOfBand: (request, onAccepted) =>
         agentManager.tryRunOutOfBand(
           request.recipientId,
@@ -839,6 +846,7 @@ export class VoiceAssistantWebSocketServer {
     );
     this.projectRegistry = projectRegistry ?? createNoopProjectRegistry();
     this.workspaceRegistry = workspaceRegistry ?? createNoopWorkspaceRegistry();
+    this.workspaceHierarchyCoordinator = new WorkspaceHierarchyOperationCoordinator();
     this.workspaceLabelService = workspaceLabelService ?? null;
     const requiredServices = requireWebSocketServices({
       scheduleService,
@@ -1569,8 +1577,40 @@ export class VoiceAssistantWebSocketServer {
     }
   }
 
-  private sendToConnection(connection: SessionConnection, message: WSOutboundMessage): void {
-    this.sendMessageToSockets(connection.sockets, message);
+  // COMPAT(workspaceHierarchyPlacement): old fork clients used parentWorkspaceId for placement.
+  // Remove after 2027-11-30 once fork v0.15.2 clients are unsupported.
+  private workspaceMessageForClient(
+    session: Session,
+    msg: SessionOutboundMessage,
+    socket: WebSocketLike,
+  ): SessionOutboundMessage {
+    if (
+      !session.supportsForSource(CLIENT_CAPS.vcsProviders, socket) ||
+      session.supportsForSource(CLIENT_CAPS.workspaceHierarchyPlacement, socket)
+    )
+      return msg;
+    const project = (workspace: WorkspaceDescriptorPayload): WorkspaceDescriptorPayload => ({
+      ...workspace,
+      parentWorkspaceId: workspace.hierarchyParentWorkspaceId ?? null,
+    });
+    switch (msg.type) {
+      case "workspace_update":
+        return msg.payload.kind === "upsert"
+          ? { ...msg, payload: { ...msg.payload, workspace: project(msg.payload.workspace) } }
+          : msg;
+      case "fetch_workspaces_response":
+        return { ...msg, payload: { ...msg.payload, entries: msg.payload.entries.map(project) } };
+      case "open_project_response":
+      case "workspace.create.response":
+      case "create_paseo_worktree_response":
+        if (!msg.payload.workspace) return msg;
+        return {
+          ...msg,
+          payload: { ...msg.payload, workspace: project(msg.payload.workspace) },
+        } as SessionOutboundMessage;
+      default:
+        return msg;
+    }
   }
 
   private sendBinaryToConnection(connection: SessionConnection, frame: Uint8Array): void {
@@ -1674,13 +1714,25 @@ export class VoiceAssistantWebSocketServer {
         if (!connection) {
           return;
         }
-        this.sendToConnection(connection, wrapSessionMessage(msg));
+        const current = connection;
+        const destinations = new Map<SessionOutboundMessage, WebSocketLike[]>();
+        for (const socket of current.sockets) {
+          const outbound = this.workspaceMessageForClient(current.session, msg, socket);
+          const sockets = destinations.get(outbound) ?? [];
+          sockets.push(socket);
+          destinations.set(outbound, sockets);
+        }
+        for (const [outbound, sockets] of destinations) {
+          this.sendMessageToSockets(sockets, wrapSessionMessage(outbound));
+        }
       },
       onMessageToSource: async (source, msg) => {
         if (!connection || !connection.sockets.has(source as WebSocketLike)) {
           return;
         }
-        await this.sendMessageToClientAndWait(source as WebSocketLike, wrapSessionMessage(msg));
+        const socket = source as WebSocketLike;
+        const outbound = this.workspaceMessageForClient(connection.session, msg, socket);
+        await this.sendMessageToClientAndWait(socket, wrapSessionMessage(outbound));
       },
       onBinaryMessage: (frame) => {
         if (!connection) {
@@ -1790,6 +1842,7 @@ export class VoiceAssistantWebSocketServer {
       projectRegistry: this.projectRegistry,
       workspaceRegistry: this.workspaceRegistry,
       workspaceBaseBranch: this.workspaceBaseBranch,
+      workspaceHierarchyCoordinator: this.workspaceHierarchyCoordinator,
       workspaceLabelService: this.workspaceLabelService ?? undefined,
       directorySync: this.directorySync,
       scheduleService: this.scheduleService,
@@ -2162,6 +2215,9 @@ export class VoiceAssistantWebSocketServer {
         // COMPAT(workspaceLabels): added in v0.5.0, remove after 2027-08-14.
         ...(this.workspaceLabelService ? { workspaceLabels: true } : {}),
         terminalCollection: true,
+        // COMPAT(workspaceHierarchy): added in v0.8.0, remove after 2027-09-13.
+        workspaceHierarchy: true,
+        workspaceHierarchyPlacement: true,
         // COMPAT(workspaceSetupRun): added in v0.7.3, remove gate after 2027-09-02.
         workspaceSetupRun: true,
         workspaceSetupObservation: true,
@@ -2255,6 +2311,7 @@ export class VoiceAssistantWebSocketServer {
         checkoutRefresh: true,
         // COMPAT(workspaceMultiplicity): added in v0.1.97, drop the gate when floor >= v0.1.97
         workspaceMultiplicity: true,
+        projectWorktreeImport: true,
         // COMPAT(projectRemove): added in v0.1.97, drop the gate when floor >= v0.1.97.
         projectRemove: true,
         // COMPAT(projectAdd): added in v0.1.97, drop the gate when floor >= v0.1.97.
@@ -2368,6 +2425,12 @@ export class VoiceAssistantWebSocketServer {
         providerShownModels: true,
         // COMPAT(uploadedImageAttachments): added in v0.18.2, remove gate after 2027-06-01.
         uploadedImageAttachments: true,
+        // COMPAT(agentProfileIdentity): added in v0.3.3, remove gate after 2027-02-12.
+        agentProfileIdentity: true,
+        // COMPAT(checkoutDiffBaseSelection): added in the v0.1.109 fork, remove after 2027-01-16.
+        checkoutDiffBaseSelection: true,
+        workspaceDiffComparison: true,
+        workspaceDiffComparisonV2: true,
       },
     };
   }

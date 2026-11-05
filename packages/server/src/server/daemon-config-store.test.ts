@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -1585,6 +1585,64 @@ describe("DaemonConfigStore reload", () => {
     });
     expect(store.get().browserTools.enabled).toBe(true);
     expect(store.get().git).toEqual({ maxProcessesPerSecond: 12, maxProcessConcurrency: 3 });
+  });
+
+  test("reloads Fleet changes while retaining local profiles", async () => {
+    const paseoHome = mkdtempSync(path.join(tmpdir(), "paseo-daemon-config-reload-"));
+    tempDirs.push(paseoHome);
+    mkdirSync(path.join(paseoHome, "conf.d"));
+    const configPath = path.join(paseoHome, "config.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        version: 1,
+        daemon: {
+          browserTools: { enabled: false },
+          agentProfiles: [{ id: "fleet", name: "Fleet", provider: "pi" }],
+        },
+      }),
+    );
+    writeFileSync(
+      path.join(paseoHome, "config.local.json"),
+      JSON.stringify({
+        daemon: {
+          agentProfiles: [{ id: "local", name: "Local", provider: "codex" }],
+        },
+      }),
+    );
+
+    const persisted = loadPersistedConfig(paseoHome);
+    const relayEnabledFallback = persisted.daemon?.relay?.enabled === undefined;
+    const initialMutable = reloadableConfig(persisted, { relayEnabledFallback });
+    const store = new DaemonConfigStore(paseoHome, initialMutable, undefined, {
+      reloadSource: {
+        resolve: (nextPersisted) => ({
+          mutable: reloadableConfig(nextPersisted, { relayEnabledFallback }),
+          overrideControlledPaths: [],
+        }),
+      },
+    });
+
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        version: 1,
+        daemon: {
+          browserTools: { enabled: true },
+          agentProfiles: [{ id: "fleet-updated", name: "Fleet updated", provider: "pi" }],
+        },
+      }),
+    );
+
+    expect(await store.reload()).toEqual({
+      appliedPaths: ["daemon.browserTools.enabled"],
+      restartRequiredPaths: [],
+      overrideControlledPaths: [],
+    });
+    expect(store.get().agentProfiles).toEqual([{ id: "local", name: "Local", provider: "codex" }]);
+    expect(loadPersistedConfig(paseoHome).daemon?.agentProfiles).toEqual([
+      { id: "local", name: "Local", provider: "codex" },
+    ]);
   });
 
   test("reloads idle runtime cleanup in both directions without requiring a restart", async () => {

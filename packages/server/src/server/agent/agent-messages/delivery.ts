@@ -105,6 +105,8 @@ interface JoinedPrompt {
   sessionMode?: string;
   unarchive: boolean;
 }
+export type AgentMessageSchedule = (delayMs: number, callback: () => void) => () => void;
+
 interface Dependencies {
   /** Includes admitted starts and provider turns, including compaction. */
   isRunning?: (recipientId: string) => boolean;
@@ -122,7 +124,7 @@ interface Dependencies {
   awaitStart?(recipientId: string, started: Promise<void>): Promise<void>;
   onError(error: unknown, request: DispatchRequest): void;
   /** Return a cancellation function. Production uses the daemon's event loop. */
-  schedule?: (delayMs: number, callback: () => void) => () => void;
+  schedule?: AgentMessageSchedule;
 }
 export interface AgentMessageDelivery {
   /**

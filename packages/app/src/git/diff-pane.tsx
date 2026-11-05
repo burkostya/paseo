@@ -1,6 +1,7 @@
 import type { DiffFileHeader } from "@/git/diff-snapshot";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { floatingActionsClearance } from "@/components/ui/floating-action-button";
+import { WorkspaceComparisonDropdown } from "@/git/comparison/menu";
 import { useState, useCallback, useMemo, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -58,6 +59,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip
 import { GitActionsSplitButton } from "@/git/actions-split-button";
 import type { GitActions } from "@/git/policy";
 import { BranchSwitcher } from "@/components/branch-switcher";
+import { DiffBasePicker } from "@/git/diff-base-picker";
 import { useGitActions } from "@/git/use-actions";
 import { WorkspaceBaseBranchPicker } from "@/git/workspace-base-branch-picker";
 import { GIT_ACTION_ICONS } from "@/git/action-icons";
@@ -481,6 +483,8 @@ interface ChangesRepositoryToolbarModel {
 }
 
 interface ChangesComparisonToolbarModel {
+  basePicker: ReactElement | null;
+  comparisonPicker?: ReactElement | null;
   committedDescription?: string;
   diffMode: "uncommitted" | "base" | "all";
   mode: ChangesToolbarMode;
@@ -498,6 +502,8 @@ interface ChangesHeaderProps {
 }
 
 interface BuildChangesHeaderModelInput {
+  basePicker: ReactElement | null;
+  comparisonPicker?: ReactElement | null;
   baseRef: string | null;
   isWorktree: boolean;
   branchName: string | null;
@@ -535,6 +541,8 @@ function buildChangesHeaderModel(input: BuildChangesHeaderModelInput): {
       workspaceId: input.workspaceId,
     },
     comparison: {
+      basePicker: input.basePicker,
+      comparisonPicker: input.comparisonPicker,
       committedDescription: input.committedDescription,
       diffMode: input.diffMode,
       mode: input.mode,
@@ -554,6 +562,7 @@ function ChangesHeader({ compact, repository, comparison, sidebarSurface }: Chan
       <ChangesDiffOnlyToolbar
         compact={compact}
         mode={comparison.mode}
+        comparisonPicker={comparison.comparisonPicker}
         sidebarSurface={sidebarSurface}
       />
     );
@@ -575,12 +584,14 @@ function ChangesHeader({ compact, repository, comparison, sidebarSurface }: Chan
 }
 
 function ChangesDiffOnlyToolbar({
+  comparisonPicker,
   compact,
   mode,
   sidebarSurface,
 }: {
   compact: boolean;
   mode: Extract<ChangesToolbarMode, { kind: "diff" }>;
+  comparisonPicker?: ReactElement | null;
   sidebarSurface: boolean;
 }) {
   return (
@@ -590,7 +601,7 @@ function ChangesDiffOnlyToolbar({
       testID="changes-header"
       trailing="glyph"
     >
-      <ChangesToolbarLeading />
+      <ChangesToolbarLeading>{comparisonPicker}</ChangesToolbarLeading>
       <ChangesToolbarTrailing>
         <ChangesToolbarActions mode={mode} compact={compact} />
       </ChangesToolbarTrailing>
@@ -767,13 +778,16 @@ function ChangesComparisonToolbar({
       trailing="glyph"
     >
       <ChangesToolbarLeading>
-        <DiffModeMenu
-          diffMode={model.diffMode}
-          committedDescription={model.committedDescription}
-          onSelectUncommitted={model.onSelectUncommitted}
-          onSelectBase={model.onSelectBase}
-          onSelectAll={model.onSelectAll}
-        />
+        {model.comparisonPicker ?? (
+          <DiffModeMenu
+            diffMode={model.diffMode}
+            committedDescription={model.committedDescription}
+            onSelectUncommitted={model.onSelectUncommitted}
+            onSelectBase={model.onSelectBase}
+            onSelectAll={model.onSelectAll}
+          />
+        )}
+        {model.basePicker}
         {model.selectedDiffStat ? (
           <DiffStat
             additions={model.selectedDiffStat.additions}
@@ -1200,6 +1214,7 @@ interface ChangesEmptyAction {
 }
 
 function computeChangesEmptyAction(input: {
+  unifiedComparison?: boolean;
   hideWhitespace: boolean;
   diffMode: "uncommitted" | "base" | "all";
   status: CheckoutStatusPayload | null;
@@ -1208,7 +1223,7 @@ function computeChangesEmptyAction(input: {
   selectUncommitted: () => void;
   selectBase: () => void;
 }): ChangesEmptyAction | null {
-  if (input.hideWhitespace || !input.status?.isGit) {
+  if (input.unifiedComparison || input.hideWhitespace || !input.status?.isGit) {
     return null;
   }
   if (input.diffMode === "base" && input.status.isDirty) {
@@ -1582,6 +1597,11 @@ export function ChangesSurface({
     notGit,
     statusErrorMessage,
     baseRef,
+    effectiveBaseRef,
+    canSelectBase,
+    unifiedComparison,
+    selectedBaseRef,
+    selectBaseRef,
     currentBranchName,
     diffMode,
     selectUncommitted: handleSelectUncommitted,
@@ -1765,17 +1785,22 @@ export function ChangesSurface({
     () => computeBaseRefLabel(baseRef, t("workspace.git.diff.base")),
     [baseRef, t],
   );
+  const effectiveBaseRefLabel = useMemo(
+    () => computeBaseRefLabel(effectiveBaseRef, t("workspace.git.diff.base")),
+    [effectiveBaseRef, t],
+  );
   const { gitActions, branchLabel } = useGitActions({
     serverId,
     cwd,
     icons: GIT_ACTION_ICONS,
   });
   const committedDiffDescription = useMemo(
-    () => computeCommittedDiffDescription(branchLabel, baseRefLabel),
-    [baseRefLabel, branchLabel],
+    () => computeCommittedDiffDescription(branchLabel, effectiveBaseRefLabel),
+    [branchLabel, effectiveBaseRefLabel],
   );
   const emptyMessage = t("diffViewer.empty");
   const emptyAction = computeChangesEmptyAction({
+    unifiedComparison,
     hideWhitespace: preferences.hideWhitespace,
     diffMode,
     status,
@@ -1892,6 +1917,22 @@ export function ChangesSurface({
   const changesHeaderModel = useMemo(
     () =>
       buildChangesHeaderModel({
+        comparisonPicker:
+          unifiedComparison && workspaceId ? (
+            <WorkspaceComparisonDropdown serverId={serverId} workspaceId={workspaceId} cwd={cwd} />
+          ) : null,
+        basePicker:
+          !unifiedComparison && canSelectBase && diffMode === "base" ? (
+            <DiffBasePicker
+              serverId={serverId}
+              workspaceId={workspaceId}
+              cwd={cwd}
+              selectedBaseRef={selectedBaseRef}
+              defaultBaseRefLabel={baseRefLabel}
+              effectiveBaseRefLabel={effectiveBaseRefLabel}
+              onSelect={selectBaseRef}
+            />
+          ) : null,
         baseRef: baseRef ?? null,
         isWorktree: isManagedWorktree(status),
         branchName: currentBranchName,
@@ -1914,9 +1955,13 @@ export function ChangesSurface({
       baseRef,
       status,
       committedDiffDescription,
+      baseRefLabel,
+      canSelectBase,
+      unifiedComparison,
       currentBranchName,
       cwd,
       diffMode,
+      effectiveBaseRefLabel,
       gitActions,
       handleOpenPullRequest,
       handleSelectBase,
@@ -1926,6 +1971,8 @@ export function ChangesSurface({
       forge,
       pullRequestStatus,
       selectedDiffStat,
+      selectedBaseRef,
+      selectBaseRef,
       serverId,
       toolbarMode,
       workspaceId,

@@ -17,6 +17,7 @@ import {
   type PiExtensionHost,
 } from "./extensions/index.js";
 import type { PiAgentMessage, PiImageContent, PiTextContent } from "./rpc-types.js";
+import type { PiContextCommandCheckpoint } from "./command-checkpoints.js";
 import {
   extractTextFromToolResult,
   mapToolDetail,
@@ -33,6 +34,7 @@ export interface PiCapturedUserMessageEntry {
 }
 
 export interface PiHistoryMapperHooks {
+  commandCheckpoints?: readonly PiContextCommandCheckpoint[];
   mapCustomMessage?: (
     text: string,
     provider: string,
@@ -326,8 +328,21 @@ export async function* streamPiHistory(
   // Each finished turn's metrics follow its rows, as they do live.
   const turnCompleted = (metrics: AgentMetric[]): AgentStreamEvent[] =>
     metrics.length ? [{ type: "turn_completed", provider, metrics }] : [];
-  for (const message of messages) {
+  const checkpoints = hooks.commandCheckpoints ?? [];
+  let checkpointIndex = 0;
+  for (let messageIndex = 0; messageIndex <= messages.length; messageIndex += 1) {
     if (signal?.aborted) return replay;
+    while (checkpoints[checkpointIndex]?.messageIndex === messageIndex) {
+      const checkpoint = checkpoints[checkpointIndex++];
+      yield {
+        type: "timeline",
+        provider,
+        timestamp: checkpoint.timestamp,
+        item: { type: "user_message", text: checkpoint.text, messageId: checkpoint.id },
+      };
+    }
+    const message = messages[messageIndex];
+    if (!message) break;
     const events = [
       ...turnCompleted(turns.observe(message)),
       ...(await mapper.mapMessages([message])),
@@ -336,6 +351,9 @@ export async function* streamPiHistory(
       if (signal?.aborted) return replay;
       yield event;
     }
+  }
+  if (checkpointIndex !== checkpoints.length) {
+    throw new Error("Pi command checkpoints did not match the captured conversation");
   }
   yield* turnCompleted(turns.end());
   replay.lastReply = turns.lastReply;
