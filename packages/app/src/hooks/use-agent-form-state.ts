@@ -51,6 +51,7 @@ export interface UseAgentFormStateOptions {
 
 export interface UseAgentFormStateResult {
   selectedServerId: string | null;
+  selectedAgentProfileId: string | null;
   selectedProvider: AgentProvider | null;
   /** The provider as it is now, which a render may not have reached yet. */
   getSelectedProvider: () => AgentProvider | null;
@@ -81,6 +82,7 @@ export interface UseAgentFormStateResult {
   setProviderAndModelFromUser: (provider: AgentProvider, modelId: string) => boolean;
   applyProfileFromUser: (profile: MaterializedAgentProfile) => void;
   clearProviderSelectionFromUser: () => void;
+  clearAgentProfileFromUser: () => void;
   workingDirIsEmpty: boolean;
   persistFormPreferences: () => Promise<void>;
 }
@@ -345,6 +347,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
       const providerPrefs = preferenceOverlayRef.current.current().providerPreferences?.[provider];
       const action = {
         type: "APPLY_PROFILE_FROM_USER" as const,
+        profileId: profile.agentProfileId,
         provider,
         modelId: profile.modelId,
         modeId: profile.modeId,
@@ -450,6 +453,10 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     [dispatch, formStore, updateCurrentPreferences],
   );
 
+  const clearAgentProfileFromUser = useCallback(() => {
+    dispatch({ type: "CLEAR_AGENT_PROFILE_FROM_USER" });
+  }, [dispatch]);
+
   const getSelectedProvider = useCallback(() => formStore.getState().form.provider, [formStore]);
 
   const refreshProviderModels = useCallback(
@@ -492,6 +499,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
   return useMemo(
     () => ({
       selectedServerId: serverId,
+      selectedAgentProfileId: formState.agentProfileId,
       selectedProvider: formState.provider,
       getSelectedProvider,
       selectedMode: formState.modeId,
@@ -500,6 +508,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
       setModelFromUser,
       selectedThinkingOptionId: formState.thinkingOptionId,
       setThinkingOptionFromUser,
+      clearAgentProfileFromUser,
       selectedSystemPrompt: formState.systemPrompt,
       workingDir,
       providerDefinitions,
@@ -526,6 +535,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     [
       serverId,
       getSelectedProvider,
+      formState.agentProfileId,
       formState.provider,
       formState.modeId,
       formState.model,
@@ -535,6 +545,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
       setModeFromUser,
       setModelFromUser,
       setThinkingOptionFromUser,
+      clearAgentProfileFromUser,
       providerDefinitions,
       providerDefinitionMap,
       agentDefinition,

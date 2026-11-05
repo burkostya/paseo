@@ -844,6 +844,15 @@ interface ComposerProps {
   hasExternalContent?: boolean;
   /** When true, the composer can submit even with no text or attachments. */
   allowEmptySubmit?: boolean;
+  /** Replaces the send action while the text field is empty. */
+  emptySubmitAction?: {
+    label: string;
+    accessibilityLabel: string;
+    onSubmit: () => void | Promise<void>;
+    disabled?: boolean;
+    loading?: boolean;
+    testID?: string;
+  };
   /** Optional accessibility label for the primary submit button. */
   submitButtonAccessibilityLabel?: string;
   /** Optional testID for the primary submit button. */
@@ -1183,6 +1192,7 @@ function ComposerContentImpl({
   onClientSlashCommand,
   hasExternalContent = false,
   allowEmptySubmit = false,
+  emptySubmitAction,
   submitButtonAccessibilityLabel,
   submitButtonTestID,
   submitIcon = "arrow",
@@ -1304,6 +1314,12 @@ function ComposerContentImpl({
   const { finePointer: hasFinePointer } = usePointerCapabilities();
   const isDesktopLayout = resolveIsDesktopWebBreakpoint(isCompactLayout);
   const messagePlaceholder = resolveMessagePlaceholder(inputMode, isDesktopLayout, t, placeholder);
+  const hasText = useSyncExternalStore(
+    textSource.subscribe,
+    () => textSource.getSnapshot().trim().length > 0,
+    () => textSource.getSnapshot().trim().length > 0,
+  );
+  const isEmptySubmitAction = Boolean(emptySubmitAction) && !hasText;
   const setUserInput = onChangeText;
   const workspaceAttachments = useWorkspaceAttachmentsForScopes(attachmentScopeKeys);
   const {
@@ -1866,6 +1882,12 @@ function ComposerContentImpl({
 
   const handleSubmit = useCallback(
     (payload: MessagePayload) => {
+      if (isEmptySubmitAction) {
+        if (!emptySubmitAction?.disabled && !emptySubmitAction?.loading) {
+          void emptySubmitAction?.onSubmit();
+        }
+        return;
+      }
       const outgoingAttachments = buildOutgoingAttachments(attachments);
       if (runComposerClientCommand(payload.text, outgoingAttachments.length > 0)) return;
 
@@ -1878,6 +1900,8 @@ function ComposerContentImpl({
       attachments,
       blurOnSubmit,
       buildOutgoingAttachments,
+      emptySubmitAction,
+      isEmptySubmitAction,
       runComposerClientCommand,
       sendMessageWithContent,
     ],
@@ -2373,6 +2397,13 @@ function ComposerContentImpl({
     [cursorPublication, cursor],
   );
 
+  const handleUserInputChange = useCallback(
+    (nextValue: string) => {
+      setUserInput(nextValue);
+    },
+    [setUserInput],
+  );
+
   const handleFocusChange = useCallback(
     (focused: boolean) => {
       reportInputFocus(focused);
@@ -2474,10 +2505,12 @@ function ComposerContentImpl({
 
   const isSubmitLoadingVisible =
     isProcessing || isSubmitLoading || isUploadingFile || pendingNativeImagePastes > 0;
+  const isEmptySubmitActionLoading = isEmptySubmitAction && Boolean(emptySubmitAction?.loading);
   const isSubmitDisabled =
     isSubmitBlocked ||
     isSubmitLoadingVisible ||
-    (waitForForgeAutoAttachOnSubmit && isForgeResolving);
+    (waitForForgeAutoAttachOnSubmit && isForgeResolving) ||
+    (isEmptySubmitAction && Boolean(emptySubmitAction?.disabled));
 
   // Disable drops while submitting/uploading: the submit path clears and restores attachments,
   // so a drop in that window would be lost or land on a locked draft. `disabled` hides the
@@ -2868,6 +2901,7 @@ const ThemedPaperclip = withUnistyles(Paperclip);
 const ThemedImageIcon = withUnistyles(ImageIcon);
 const ThemedClipboardPaste = withUnistyles(ClipboardPaste);
 const ThemedFileText = withUnistyles(FileText);
+
 const iconForegroundMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const iconForegroundMutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 

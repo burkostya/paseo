@@ -1,3 +1,4 @@
+import { hasComparisonSnapshot } from "./git-comparison/snapshot.js";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -1234,6 +1235,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
         : {}),
       ...(options.ignoreWhitespace === true ? { ignoreWhitespace: true } : {}),
       ...(options.includeStructured === true ? { includeStructured: true } : {}),
+      ...(options.includeWorkingTree === true ? { includeWorkingTree: true } : {}),
     };
   }
 
@@ -3763,6 +3765,12 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
         }
       } catch (error) {
         consecutiveErrors += 1;
+        if (!closed && this.isActiveObservedWorkspaceTarget(target) && target.latestForge) {
+          this.rememberForgePrStatusSnapshot(target, {
+            ...target.latestForge,
+            error: { message: error instanceof Error ? error.message : String(error) },
+          });
+        }
         this.logger.warn(
           {
             err: error,
@@ -4083,10 +4091,15 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
         if (!admittedSnapshot) {
           break;
         }
+        const comparisonChanged =
+          hasComparisonSnapshot(target.latestSnapshot) &&
+          (request.refreshWorktree || request.refreshStructure || request.movedRemoteRefs.size > 0);
         snapshot = admittedSnapshot;
         this.rememberSnapshot(target, snapshot, {
           forceEmit:
-            request.force || (request.emitUnchanged === true && request.movedRemoteRefs.size > 0),
+            request.force ||
+            comparisonChanged ||
+            (request.emitUnchanged === true && request.movedRemoteRefs.size > 0),
         });
         this.queueForgeWebReferenceLookupIfDue(target);
         failure = null;

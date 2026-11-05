@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getIsElectronRuntimeMac } from "@/constants/layout";
 import { useAllDirectoryDemand } from "./use-directory-demand";
+import { desktopWindowAttentionReporter } from "@/utils/desktop-window-attention";
 import { getDesktopHost } from "@/desktop/host";
 import { createMacDockBadgeCountSelector } from "@/utils/desktop-badge-state";
 import { createFaviconStatusSelector, type FaviconStatus } from "@/utils/favicon-status";
@@ -98,6 +99,10 @@ export function useFaviconStatus() {
   );
   const status = useSessionStore(selectFaviconStatus);
   const dockBadgeCount = useSessionStore(selectMacDockBadgeCount);
+  const desktopAttention = dockBadgeCount !== undefined;
+  useEffect(() => {
+    if (!isNative) desktopWindowAttentionReporter.report(desktopAttention);
+  }, [desktopAttention]);
   const [colorScheme, setColorScheme] = useState<ColorScheme>(getSystemColorScheme);
   const lastDockBadgeCountRef = useRef<number | undefined>(undefined);
 

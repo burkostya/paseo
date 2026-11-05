@@ -1,8 +1,11 @@
 import type { createDaemonListeners } from "./listeners.js";
 import {
+  capturePersistedConfigWriteState,
   loadPersistedConfig,
   savePersistedConfigAsync,
   loadPersistedConfigAsync,
+  restorePersistedConfigWriteState,
+  type PersistedConfigWriteState,
   type PersistedConfig,
 } from "./persisted-config.js";
 import { ProviderOverrideSchema } from "./agent/provider-launch-config.js";
@@ -209,6 +212,30 @@ function omitProvidersFromOverrides(
 // COMPAT(agentProfileSystemPrompt): added in v0.17.6, remove after 2027-06-01.
 // Apps predating `systemPrompt` omit the key when saving an edited profile; preserve
 // the stored prompt unless the write explicitly sends `systemPrompt` (empty clears it).
+function resolveProviderOverridesForPatch(
+  persistedAgents: PersistedConfig["agents"],
+  patch: Omit<SupportedMutableConfigPatch, "removeProviders">,
+  removeProviders: readonly string[],
+  preserveEmptyProviders: boolean,
+): Record<string, ProviderOverride> | undefined {
+  const persistedProviderOverrides = omitProvidersFromOverrides(
+    persistedAgents?.providers as Record<string, ProviderOverride> | undefined,
+    removeProviders,
+  );
+  const providerOverrides = applyMutableProviderConfigToOverrides(
+    persistedProviderOverrides,
+    patch.providers,
+  );
+  if (providerOverrides) return providerOverrides;
+  if (preserveEmptyProviders && removeProviders.length > 0 && persistedAgents?.providers) {
+    // Keep an empty provider map so the persisted-config layer writer can
+    // emit a provider-level tombstone instead of masking the whole `agents`
+    // object and future Fleet-managed siblings.
+    return {};
+  }
+  return undefined;
+}
+
 function foldProfileSystemPrompt(
   profile: AgentProfile,
   stored: AgentProfile | undefined,
@@ -730,16 +757,13 @@ export class DaemonConfigStore {
       return this.current;
     }
 
-    const { previous: persistedBeforePatch, knownNext } = await this.persistConfig(
-      patch,
-      removedProviders,
-    );
+    const { knownNext, writeState } = await this.persistConfig(patch, removedProviders);
     const speechChanged = this.speechPersistedChanged(this.lastKnownPersisted, knownNext);
     if (configChanged) {
       try {
         this.applyReplacement(next, { removedProviders });
       } catch (error) {
-        await savePersistedConfigAsync(this.paseoHome, persistedBeforePatch, this.logger);
+        await restorePersistedConfigWriteState(writeState);
         throw error;
       }
     }
@@ -1034,7 +1058,8 @@ export class DaemonConfigStore {
   private async persistConfig(
     patch: Omit<SupportedMutableConfigPatch, "removeProviders">,
     removeProviders: readonly string[],
-  ): Promise<{ previous: PersistedConfig; knownNext: PersistedConfig }> {
+  ): Promise<{ knownNext: PersistedConfig; writeState: PersistedConfigWriteState }> {
+    const writeState = await capturePersistedConfigWriteState(this.paseoHome);
     const persisted = await loadPersistedConfigAsync(this.paseoHome, this.logger);
     const merge = (source: PersistedConfig) =>
       mergeMutablePatchIntoPersistedConfig({
@@ -1043,11 +1068,17 @@ export class DaemonConfigStore {
         removeProviders,
         persistRelayEnabled: this.relayEnabledMutable,
         pluginsBeforePatch: this.current.plugins ?? {},
+        preserveEmptyProviders: writeState.layered,
       });
     const nextPersisted = merge(persisted);
     const knownNext = merge(this.lastKnownPersisted);
-    await savePersistedConfigAsync(this.paseoHome, nextPersisted, this.logger);
-    return { previous: persisted, knownNext };
+    try {
+      await savePersistedConfigAsync(this.paseoHome, nextPersisted, this.logger);
+    } catch (error) {
+      await restorePersistedConfigWriteState(writeState);
+      throw error;
+    }
+    return { knownNext, writeState };
   }
 }
 
@@ -1078,10 +1109,23 @@ function mergeMutablePatchIntoPersistedConfig(params: {
   removeProviders: readonly string[];
   persistRelayEnabled: boolean;
   pluginsBeforePatch: PluginSources;
+  preserveEmptyProviders?: boolean;
 }): PersistedConfig {
-  const { persisted, patch, removeProviders, persistRelayEnabled, pluginsBeforePatch } = params;
+  const {
+    persisted,
+    patch,
+    removeProviders,
+    persistRelayEnabled,
+    pluginsBeforePatch,
+    preserveEmptyProviders,
+  } = params;
   const daemon = mergeMutableDaemonPatch(persisted.daemon, patch, persistRelayEnabled);
-  const agents = mergeMutableAgentPatch(persisted.agents, patch, removeProviders);
+  const agents = mergeMutableAgentPatch(
+    persisted.agents,
+    patch,
+    removeProviders,
+    preserveEmptyProviders,
+  );
   const withSpeech = patch.features
     ? mergeSpeechSettingsPatch(persisted, patch.features)
     : persisted;
@@ -1144,6 +1188,7 @@ function mergeMutableAgentPatch(
   persistedAgents: PersistedConfig["agents"],
   patch: Omit<SupportedMutableConfigPatch, "removeProviders">,
   removeProviders: readonly string[],
+  preserveEmptyProviders = false,
 ): PersistedConfig["agents"] {
   if (
     patch.providers === undefined &&
@@ -1157,13 +1202,11 @@ function mergeMutableAgentPatch(
   }
 
   const next = { ...persistedAgents } as Record<string, unknown>;
-  const persistedProviderOverrides = omitProvidersFromOverrides(
-    persistedAgents?.providers as Record<string, ProviderOverride> | undefined,
+  const providerOverrides = resolveProviderOverridesForPatch(
+    persistedAgents,
+    patch,
     removeProviders,
-  );
-  const providerOverrides = applyMutableProviderConfigToOverrides(
-    persistedProviderOverrides,
-    patch.providers,
+    preserveEmptyProviders,
   );
   if (providerOverrides) next["providers"] = providerOverrides;
   else delete next["providers"];

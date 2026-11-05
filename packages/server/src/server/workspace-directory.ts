@@ -36,6 +36,7 @@ import {
   checkoutLiteFromGitSnapshot,
   deriveWorkspaceDisplayName,
 } from "./workspace-registry-model.js";
+import { projectLegacyComparison } from "./git-comparison/snapshot.js";
 import {
   deriveTerminalActivityStatusBucket,
   type TerminalActivity,
@@ -942,6 +943,8 @@ export class WorkspaceDirectory {
         projectKey: project.projectKey ?? undefined,
         projectDisplayName: resolveProjectDisplayName(project),
         projectCustomName: project.customName ?? null,
+        diffComparison: projectLegacyComparison(project),
+        diffComparisonV2: project.diffComparisonV2,
         projectCustomIconRevision: project.customIconRevision ?? null,
         projectRootPath: project.rootPath,
         projectKind: project.kind,

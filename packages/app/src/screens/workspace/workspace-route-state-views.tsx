@@ -188,6 +188,13 @@ function ArchivedWorkspaceScreen({
             </Text>
           </View>
         ) : null}
+        {recovery.failedWorkspaceIds.length > 0 ? (
+          <Text style={styles.error} testID="workspace-recovery-partial-failure">
+            {t("workspace.route.recovery.partialFailure", {
+              count: recovery.failedWorkspaceIds.length,
+            })}
+          </Text>
+        ) : null}
         {error ? (
           <Text style={styles.error} testID="workspace-recovery-error">
             {error}

@@ -52,7 +52,11 @@ export function resolveWorkspaceRouteState(input: {
   const helloRejection = input.helloRejection ?? null;
   if (input.workspace) {
     if (input.connectionStatus === "online") {
-      if (input.recovery.kind === "recoverable" && input.recovery.phase === "unarchiving") {
+      if (
+        input.recovery.kind === "recoverable" &&
+        (input.recovery.phase === "unarchiving" ||
+          (input.recovery.phase === "failed" && input.recovery.failedWorkspaceIds.length > 0))
+      ) {
         return { kind: "archived", hostName: input.hostName, recovery: input.recovery };
       }
       return { kind: "ready" };

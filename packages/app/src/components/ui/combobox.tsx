@@ -307,6 +307,7 @@ export interface ComboboxItemProps {
   elevated?: boolean;
   onPress: () => void;
   testID?: string;
+  dataSet?: Record<string, string>;
 }
 
 /**
@@ -342,6 +343,7 @@ export function ComboboxItem({
   elevated,
   onPress,
   testID,
+  dataSet,
 }: ComboboxItemProps): ReactElement {
   const rowAccessibility = useComboboxOptionRowAccessibilityProps(selected);
   let leadingContent: ReactElement | null = null;

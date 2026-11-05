@@ -32,8 +32,9 @@ export function checkoutDiffQueryKey(
   mode: "uncommitted" | "base" | "all",
   baseRef?: string,
   ignoreWhitespace?: boolean,
+  includeWorkingTree?: boolean,
 ) {
-  return [
+  const key = [
     "checkoutDiff",
     serverId,
     canonicalCheckoutCwd(cwd),
@@ -41,6 +42,7 @@ export function checkoutDiffQueryKey(
     baseRef ?? "",
     ignoreWhitespace === true,
   ] as const;
+  return includeWorkingTree ? ([...key, "workingTree"] as const) : key;
 }
 
 export function checkoutPrStatusQueryKey(serverId: string, cwd: string) {

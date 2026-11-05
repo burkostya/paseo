@@ -169,7 +169,7 @@ export async function listComparison(
   }
   validateCompare(compare);
   const cwd = compare.cwd;
-  let privateIndex: Awaited<ReturnType<typeof prepareAllChangesIndex>> = null;
+  let privateIndex: Awaited<ReturnType<typeof snapshotComparisonIndex>> | null = null;
   try {
     if (compare.base.kind === "index" || compare.head.kind === "index")
       privateIndex = await snapshotComparisonIndex(cwd);
@@ -209,7 +209,7 @@ export async function listComparison(
 async function readComparisonList(
   compare: Compare,
   resolved: ResolvedComparison,
-  privateIndex: Awaited<ReturnType<typeof prepareAllChangesIndex>>,
+  privateIndex: Awaited<ReturnType<typeof snapshotComparisonIndex>> | null,
 ): Promise<Comparison> {
   const { baseSha, headSha, mergeBaseSha, comparisonBaseSha } = resolved;
   const cwd = compare.cwd;

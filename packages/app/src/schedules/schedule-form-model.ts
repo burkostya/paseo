@@ -716,6 +716,7 @@ function buildInitialState(snapshot: ScheduleFormSnapshot): ScheduleFormState {
 
 function toFormState(state: ScheduleFormState): FormState {
   return {
+    agentProfileId: null,
     provider: state.selectedProvider,
     modeId: state.selectedMode,
     model: state.selectedModel,

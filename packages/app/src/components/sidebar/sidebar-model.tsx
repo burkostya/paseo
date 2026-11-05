@@ -136,6 +136,8 @@ export interface SidebarDisplayModel {
 export interface SidebarListModel extends SidebarWorkspacesListResult {
   entriesStore: SidebarEntriesStore;
   workspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
+  /** Workspace descriptors before sidebar filters, for hierarchy pickers and lifecycle scope. */
+  allWorkspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
   allProjects: SidebarProjectEntry[];
   resolvedProjectFilters: readonly string[];
   hasProjectsBeforeFilter: boolean;
@@ -144,6 +146,7 @@ export interface SidebarListModel extends SidebarWorkspacesListResult {
   projectIconTargets: SidebarProjectIconTarget[];
   pinnedGroups: PinnedSidebarGroups;
   collapsedProjectKeys: ReadonlySet<string>;
+  collapsedWorkspaceKeys: ReadonlySet<string>;
   toggleProjectCollapsed: (projectViewKey: string) => void;
   shortcutModel: SidebarShortcutModel;
 }
@@ -181,6 +184,9 @@ export function SidebarModelProvider({
   const collapsedWorkspaceGroupKeys = useSidebarCollapsedSectionsStore(
     (state) => state.collapsedWorkspaceGroupKeys,
   );
+  const collapsedWorkspaceKeys = useSidebarCollapsedSectionsStore(
+    (state) => state.collapsedWorkspaceKeys,
+  );
   const pinnedCollapsed = useSidebarCollapsedSectionsStore((state) => state.collapsedPinned);
   const workspacesCollapsed = useSidebarCollapsedSectionsStore(
     (state) => state.collapsedWorkspaces,
@@ -199,26 +205,38 @@ export function SidebarModelProvider({
     reconcileLabelFilter(availableLabelNames);
   }, [availableLabelNames, hasAuthoritativeLabelCatalog, reconcileLabelFilter]);
   const hasActiveLabelFilter = hasActiveSidebarLabelFilter(labelFilter);
+  // Project mode now needs hydrated workspace descriptors too: the structural project list only
+  // carries identity, while parent links are stored on each descriptor. Keep the subscription
+  // disabled when this retained provider is explicitly inactive.
+  const shouldHydrateWorkspaceEntries =
+    modelActive || groupMode !== "project" || hasActiveLabelFilter;
+  const workspaceEntriesByKey = useSidebarWorkspaceEntries(
+    list.workspacePlacements,
+    shouldHydrateWorkspaceEntries,
+  );
+  const projectsWithHierarchy = useMemo(
+    () =>
+      list.projects.map((project) => ({
+        ...project,
+        workspaces: project.workspaces.map((workspace) => ({
+          ...workspace,
+          projectId:
+            workspaceEntriesByKey.get(workspace.workspaceKey)?.projectId ?? workspace.projectId,
+          parentWorkspaceId:
+            workspaceEntriesByKey.get(workspace.workspaceKey)?.parentWorkspaceId ?? null,
+        })),
+      })),
+    [list.projects, workspaceEntriesByKey],
+  );
   const resolvedProjectFilters = useMemo(
     () =>
       resolveActiveProjectFilters(
         projectFilters,
-        new Set(list.projects.map((project) => project.viewKey)),
+        new Set(projectsWithHierarchy.map((project) => project.viewKey)),
       ),
-    [projectFilters, list.projects],
+    [projectFilters, projectsWithHierarchy],
   );
   const hasActiveProjectFilter = resolvedProjectFilters.length > 0;
-  // The project filter is deliberately absent from this gate. It reads `projectViewKey`, which
-  // lives on the project and the placement, so it can narrow the project list without hydrating
-  // anything; the label filter reads `labels`, which only exists on an entry. Hydration opens a
-  // live session-store subscription over every workspace on every visible host, so widening this
-  // for a filter that does not need it costs a retained-but-inactive sidebar real work.
-  // Hardware keyboard navigation needs the same filtered targets while the sidebar is hidden.
-  const needsWorkspaceEntries = groupMode !== "project" || hasActiveLabelFilter;
-  const workspaceEntriesByKey = useSidebarWorkspaceEntries(
-    list.workspacePlacements,
-    modelActive || needsWorkspaceEntries,
-  );
   const filteredWorkspaceEntriesByKey = useMemo(() => {
     const byProject = filterWorkspacesByProjects({
       workspaces: [...workspaceEntriesByKey.values()],
@@ -244,7 +262,7 @@ export function SidebarModelProvider({
   // a header row you can create your first workspace under. The label filter can only ask about
   // workspaces, so a project it empties has nothing left to show.
   const filteredProjects = useMemo(() => {
-    let projects = list.projects;
+    let projects = projectsWithHierarchy;
     if (hasActiveProjectFilter) {
       const included = new Set(resolvedProjectFilters);
       projects = projects.filter((project) => included.has(project.viewKey));
@@ -265,7 +283,7 @@ export function SidebarModelProvider({
     hasActiveLabelFilter,
     hasActiveProjectFilter,
     resolvedProjectFilters,
-    list.projects,
+    projectsWithHierarchy,
     visibleWorkspaceKeys,
   ]);
   const pinnedKeys = usePinnedSidebarKeys(filteredProjects, { enabled: modelActive });
@@ -313,13 +331,21 @@ export function SidebarModelProvider({
         workspacesCollapsed,
         collapsedProjectKeys,
         collapsedWorkspaceGroupKeys,
+        // COMPAT(workspaceHierarchyPlacement): hierarchy traversal reads the unfiltered
+        // descriptor map; collapsed workspace keys fold tree rows.
+        workspaceEntriesByKey: filteredWorkspaceEntriesByKey,
+        allWorkspaceEntriesByKey: workspaceEntriesByKey,
+        collapsedWorkspaceKeys,
       }),
     [
       collapsedProjectKeys,
       collapsedWorkspaceGroupKeys,
+      collapsedWorkspaceKeys,
       groupMode,
       pinnedCollapsed,
+      filteredWorkspaceEntriesByKey,
       structuralProjection.pinnedGroups,
+      workspaceEntriesByKey,
       workspaceGroups,
       workspacesCollapsed,
     ],
@@ -347,27 +373,32 @@ export function SidebarModelProvider({
       entriesStore,
       workspaceEntriesByKey: dynamicEntriesByKey,
       projects: filteredProjects,
-      allProjects: list.projects,
+      allProjects: projectsWithHierarchy,
       resolvedProjectFilters,
-      hasProjectsBeforeFilter: list.projects.length > 0,
+      hasProjectsBeforeFilter: projectsWithHierarchy.length > 0,
+      allWorkspaceEntriesByKey: workspaceEntriesByKey,
       groupMode,
       workspaceGroups,
       projectIconTargets: structuralProjection.projectIconTargets,
       pinnedGroups: structuralProjection.pinnedGroups,
       collapsedProjectKeys,
+      collapsedWorkspaceKeys,
       toggleProjectCollapsed,
       shortcutModel,
     }),
     [
       collapsedProjectKeys,
+      collapsedWorkspaceKeys,
       dynamicEntriesByKey,
       entriesStore,
       filteredProjects,
       groupMode,
       list,
+      projectsWithHierarchy,
       resolvedProjectFilters,
       shortcutModel,
       structuralProjection,
+      workspaceEntriesByKey,
       toggleProjectCollapsed,
       workspaceGroups,
     ],

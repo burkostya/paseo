@@ -1,8 +1,16 @@
 import { memo, useMemo, useCallback, useState, type ReactNode } from "react";
-import { Text, View, type PointerEvent, type ViewStyle } from "react-native";
 import { useTranslation } from "react-i18next";
+import {
+  Text,
+  View,
+  type GestureResponderEvent,
+  type PointerEvent,
+  type ViewStyle,
+} from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import Check from "lucide-react-native/icons/check";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
 import Folder from "lucide-react-native/icons/folder";
 import FolderGit2 from "lucide-react-native/icons/folder-git-2";
@@ -11,10 +19,7 @@ import { archivedMarkStyles, archivedRowRecedes } from "@/components/archived-ma
 import { bySizing } from "@/components/ui/control-geometry";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
-import {
-  TRAILING_TEXT_END_MARGIN,
-  TRAILING_TEXT_OVERHANG,
-} from "@/components/sidebar/sidebar-metrics";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import {
   WorkspaceMetaRow,
@@ -33,7 +38,11 @@ import { useAppSettings } from "@/hooks/use-settings";
 import { useSidebarRowItems } from "@/components/sidebar/display-preferences/model";
 import { WorkspaceHeartbeatCount } from "@/components/sidebar/workspace-heartbeat-count";
 import { WorkspaceWaitingCount } from "@/components/sidebar/workspace-waiting-count";
-import { SIDEBAR_ROW_TITLE_LINE } from "@/components/sidebar/sidebar-metrics";
+import {
+  SIDEBAR_ROW_TITLE_LINE,
+  TRAILING_TEXT_END_MARGIN,
+  TRAILING_TEXT_OVERHANG,
+} from "@/components/sidebar/sidebar-metrics";
 import { densityIconBox } from "@/styles/density";
 import type { Theme } from "@/styles/theme";
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
@@ -59,16 +68,16 @@ const needsInputColorMapping = (theme: Theme) => ({
   color: theme.colors.surface0,
   fill: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,
 });
+const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const checkedIconMapping = (theme: Theme) => ({
   color: theme.colors.accentForeground,
-});
-const foregroundMutedColorMapping = (theme: Theme) => ({
-  color: theme.colors.foregroundMuted,
 });
 
 const ThemedCheck = withUnistyles(Check);
 const ThemedCircleAlert = withUnistyles(CircleAlert);
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
+const ThemedChevronDown = withUnistyles(ChevronDown);
+const ThemedChevronRight = withUnistyles(ChevronRight);
 
 export function SidebarWorkspaceRowFrame({
   workspace,
@@ -176,6 +185,9 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   reserveIdleStatusIndicatorSpace = true,
   titleEditor = null,
   children,
+  hasChildren = false,
+  expanded = true,
+  onToggleCollapsed,
 }: {
   workspace: SidebarWorkspaceRowSubject;
   hostBadge?: HostBadgeModel | null;
@@ -201,7 +213,11 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   /** Takes the title's place, in a box exactly one title line tall, while renaming in place. */
   titleEditor?: ReactNode;
   children?: ReactNode;
+  hasChildren?: boolean;
+  expanded?: boolean;
+  onToggleCollapsed?: () => void;
 }) {
+  const { t } = useTranslation();
   const {
     settings: { workspaceTitleSource },
   } = useAppSettings();
@@ -217,6 +233,14 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     backdrop,
     isArchiving: showArchiveIndicator,
   });
+  const treeToggleAccessibilityState = useMemo(() => ({ expanded }), [expanded]);
+  const handleTreeTogglePress = useCallback(
+    (event: GestureResponderEvent) => {
+      event.stopPropagation();
+      onToggleCollapsed?.();
+    },
+    [onToggleCollapsed],
+  );
 
   let leadingVisual: ReactNode;
   if (isSelectionMode) {
@@ -250,6 +274,29 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   return (
     <View style={styles.workspaceRowContent}>
       <View style={styles.workspaceRowMain}>
+        {hasChildren ? (
+          <PressHighlight
+            accessibilityRole="button"
+            accessibilityLabel={
+              expanded
+                ? t("sidebar.workspace.hierarchy.collapse")
+                : t("sidebar.workspace.hierarchy.expand")
+            }
+            accessibilityState={treeToggleAccessibilityState}
+            hitSlop={6}
+            onPress={handleTreeTogglePress}
+            style={styles.workspaceTreeToggle}
+            highlightStyle={styles.workspaceTreeTogglePressed}
+          >
+            {expanded ? (
+              <ThemedChevronDown size={14} uniProps={foregroundMutedColorMapping} />
+            ) : (
+              <ThemedChevronRight size={14} uniProps={foregroundMutedColorMapping} />
+            )}
+          </PressHighlight>
+        ) : (
+          <View style={styles.workspaceTreeTogglePlaceholder} />
+        )}
         <View style={leadingStyle}>{leadingVisual}</View>
         <View style={styles.workspaceContentColumn}>
           <View style={styles.workspaceTitleRow}>
@@ -769,6 +816,22 @@ const styles = StyleSheet.create((theme) => ({
     height: TITLE_LINE_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
+  },
+  workspaceTreeToggle: {
+    width: theme.iconSize.md,
+    height: theme.iconSize.md,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  workspaceTreeTogglePressed: {
+    backgroundColor: theme.colors.interactionHighlight,
+    borderRadius: theme.borderRadius.sm,
+  },
+  workspaceTreeTogglePlaceholder: {
+    width: theme.iconSize.md,
+    height: theme.iconSize.md,
+    flexShrink: 0,
   },
   workspaceContentColumn: {
     flex: 1,

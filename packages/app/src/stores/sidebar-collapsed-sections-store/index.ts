@@ -10,17 +10,23 @@ import {
   serializeCollapsedProjects,
   setProjectCollapsed,
   toggleArchivedExpanded,
+  setWorkspaceCollapsed,
+  setWorkspaceGroupCollapsed,
   togglePinnedCollapsed,
   togglePluginsCollapsed,
   toggleWorkspacesCollapsed,
   toggleProjectCollapsed,
   toggleWorkspaceGroupCollapsed,
+  toggleWorkspaceCollapsed,
 } from "./state";
 
 interface SidebarCollapsedSectionsState extends CollapsedProjectsState {
   toggleProjectCollapsed: (projectKey: string) => void;
   setProjectCollapsed: (projectKey: string, collapsed: boolean) => void;
   toggleWorkspaceGroupCollapsed: (workspaceGroupKey: string) => void;
+  setWorkspaceGroupCollapsed: (workspaceGroupKey: string, collapsed: boolean) => void;
+  toggleWorkspaceCollapsed: (workspaceKey: string) => void;
+  setWorkspaceCollapsed: (workspaceKey: string, collapsed: boolean) => void;
   togglePinnedCollapsed: () => void;
   toggleWorkspacesCollapsed: () => void;
   togglePluginsCollapsed: () => void;
@@ -32,6 +38,7 @@ export const useSidebarCollapsedSectionsStore = create<SidebarCollapsedSectionsS
     (set) => ({
       collapsedProjectKeys: new Set(),
       collapsedWorkspaceGroupKeys: new Set(),
+      collapsedWorkspaceKeys: new Set(),
       collapsedPinned: false,
       collapsedWorkspaces: false,
       collapsedPlugins: false,
@@ -42,6 +49,12 @@ export const useSidebarCollapsedSectionsStore = create<SidebarCollapsedSectionsS
         set((state) => setProjectCollapsed(state, projectKey, collapsed)),
       toggleWorkspaceGroupCollapsed: (workspaceGroupKey) =>
         set((state) => toggleWorkspaceGroupCollapsed(state, workspaceGroupKey)),
+      setWorkspaceGroupCollapsed: (workspaceGroupKey, collapsed) =>
+        set((state) => setWorkspaceGroupCollapsed(state, workspaceGroupKey, collapsed)),
+      toggleWorkspaceCollapsed: (workspaceKey) =>
+        set((state) => toggleWorkspaceCollapsed(state, workspaceKey)),
+      setWorkspaceCollapsed: (workspaceKey, collapsed) =>
+        set((state) => setWorkspaceCollapsed(state, workspaceKey, collapsed)),
       togglePinnedCollapsed: () => set((state) => togglePinnedCollapsed(state)),
       toggleWorkspacesCollapsed: () => set((state) => toggleWorkspacesCollapsed(state)),
       togglePluginsCollapsed: () => set((state) => togglePluginsCollapsed(state)),

@@ -294,6 +294,21 @@ describe("parseBrowserShortcutInput", () => {
     });
   });
 
+  it("preserves modifier keyup events used to finish a workspace history cycle", () => {
+    expect(
+      parseBrowserShortcutInput({
+        browserId: "browser-1",
+        key: "Control",
+        code: "ControlLeft",
+        meta: false,
+        control: false,
+        shift: false,
+        alt: false,
+        phase: "up",
+      }),
+    ).toMatchObject({ key: "Control", phase: "up" });
+  });
+
   it("keeps browser identities exact", () => {
     expect(
       parseBrowserShortcutInput({

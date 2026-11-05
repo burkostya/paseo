@@ -54,6 +54,8 @@ export interface AgentConfigOperations {
     thinkingOptionId: string | null,
     options?: AgentConfigMutationOptions,
   ): Promise<AgentProviderNotice | null>;
+  /** Optional manager-owned bundle path, which serializes all steps per agent. */
+  applyBundle?: (agentId: string, config: AgentConfigApply) => Promise<AgentProviderNotice | null>;
 }
 
 export interface AgentConfigSessionOptions {
@@ -178,7 +180,8 @@ export class AgentConfigSession {
       logLabel: "agent.config.apply.request",
       logFields: { agentId, requestId, config },
       failureText: "Failed to apply agent config",
-      run: () => this.applyBundle(agentId, config, options),
+      run: () =>
+        this.operations.applyBundle?.(agentId, config) ?? this.applyBundle(agentId, config, options),
       emitResponse: (payload) => this.host.emit({ type: "agent.config.apply.response", payload }),
     });
   }

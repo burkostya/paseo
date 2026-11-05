@@ -117,3 +117,5 @@ export function useIsLastWorkspaceSelectionHydrated(): boolean {
     getIsLastWorkspaceSelectionHydrated,
   );
 }
+
+void AsyncStorage.removeItem("paseo:workspace-navigation-history").catch(() => undefined);

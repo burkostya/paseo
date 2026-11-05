@@ -538,6 +538,9 @@ function SidebarWorkspaceBody({
     resolvedProjectFilters,
     entriesStore,
     workspaceEntriesByKey,
+    // COMPAT(workspaceHierarchyPlacement): hierarchy pickers and lifecycle scope read the
+    // unfiltered descriptor map.
+    allWorkspaceEntriesByKey,
     isInitialLoad,
     isRevalidating,
     refreshAll,
@@ -589,6 +592,7 @@ function SidebarWorkspaceBody({
             hasActiveProjectFilter={resolvedProjectFilters.length > 0}
             entriesStore={entriesStore}
             workspaceEntriesByKey={workspaceEntriesByKey}
+            allWorkspaceEntriesByKey={allWorkspaceEntriesByKey}
             isRefreshing={isManualRefresh && isRevalidating}
             onRefresh={handleRefresh}
             onAddProject={onAddProject}

@@ -38,6 +38,9 @@ import {
   useComposerFullscreen,
   type ComposerEditingSession,
 } from "@/composer/editing-session";
+import { useToast } from "@/contexts/toast-context";
+import { dispatchComposerAgentMessage } from "@/composer/actions";
+import { createMessageSubmissionWriter } from "@/composer/submission/writer";
 import {
   resolveComposerTrackControlClearance,
   resolveComposerTrackTailClearance,
@@ -125,11 +128,16 @@ import { derivePendingPermissionKey, normalizeAgentSnapshot } from "@/utils/agen
 import { applyLegacyDaemonWorkspaceOwnership } from "@/workspace/legacy-daemon-workspaces";
 import type { WorkspaceFileOpenRequest } from "@/workspace/file-open";
 import { buildDraftAgentSetup, type ClientSlashCommand } from "@/client-slash-commands";
+import {
+  createContinueAfterErrorSubmitter,
+  resolveContinueAfterErrorActionState,
+} from "./continue-after-error";
 
 interface ChatAgentStateShape {
   serverId: string | null;
   id: string | null;
   provider?: Agent["provider"];
+  agentProfileId?: Agent["agentProfileId"];
   status: Agent["status"] | null;
   cwd: string | null;
   workspaceId?: string;
@@ -190,6 +198,7 @@ function selectChatAgentState(
     serverId: agent.serverId,
     id: agent.id,
     provider: agent.provider,
+    agentProfileId: agent.agentProfileId ?? null,
     status: agent.status,
     cwd: agent.cwd,
     workspaceId: agent.workspaceId,
@@ -218,6 +227,7 @@ function buildChatAgentFromState(
     serverId: state.serverId,
     id: state.id,
     provider: state.provider,
+    agentProfileId: state.agentProfileId,
     status: state.status,
     cwd: state.cwd,
     workspaceId: state.workspaceId,
@@ -697,6 +707,7 @@ function AgentPanelBody({
           serverId: agentState.serverId,
           id: agentState.id,
           provider: agentState.provider,
+          agentProfileId: agentState.agentProfileId,
           status: agentState.status,
           cwd: agentState.cwd,
           workspaceId: agentState.workspaceId,
@@ -1314,6 +1325,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
         isArchivingCurrentAgent={isArchivingCurrentAgent}
         isWorkspaceRestoring={isWorkspaceRestoring}
         archivedAt={agentState.archivedAt}
+        lastError={agentState.lastError ?? null}
         cwd={cwd}
         isSubmitLoading={false}
         agentInputDraft={agentInputDraft}
@@ -1769,6 +1781,7 @@ const AgentComposerSection = memo(function AgentComposerSection({
   isArchivingCurrentAgent,
   isWorkspaceRestoring,
   archivedAt,
+  lastError,
   cwd,
   isSubmitLoading,
   agentInputDraft,
@@ -1785,6 +1798,7 @@ const AgentComposerSection = memo(function AgentComposerSection({
   isArchivingCurrentAgent: boolean;
   isWorkspaceRestoring: boolean;
   archivedAt: Date | null;
+  lastError: string | null;
   cwd: string;
   isSubmitLoading: boolean;
   agentInputDraft: AgentInputDraft;
@@ -1815,6 +1829,7 @@ const AgentComposerSection = memo(function AgentComposerSection({
     serverId,
     isPaneFocused,
     cwd,
+    lastError,
     isSubmitLoading,
     agentInputDraft,
     editingSession,
@@ -1836,6 +1851,7 @@ interface AgentComposerProps {
   serverId: string;
   isPaneFocused: boolean;
   cwd: string;
+  lastError: string | null;
   isSubmitLoading: boolean;
   agentInputDraft: AgentInputDraft;
   editingSession: ComposerEditingSession;
@@ -1854,6 +1870,8 @@ interface AgentComposerSurfaceProps {
   autoFocus: boolean;
   inputMode?: ComposerInputMode;
   placeholder?: string;
+  /** Fork seam: replaces the send action while the text field is empty (continue after error). */
+  emptySubmitAction?: React.ComponentProps<typeof Composer>["emptySubmitAction"];
 }
 
 function AgentComposer({
@@ -1875,6 +1893,7 @@ function AgentComposer({
   autoFocus,
   inputMode,
   placeholder,
+  emptySubmitAction,
 }: AgentComposerProps & AgentComposerSurfaceProps) {
   const isCompactFormFactor = useIsCompactFormFactor();
   const { onLayout: onInputAreaLayout, isBelow: isCompactComposerLayout } = useContainerWidthBelow(
@@ -1903,6 +1922,7 @@ function AgentComposer({
         autoFocus={autoFocus}
         autoFocusKey={String(agentInputDraft.attachmentFocusRequestId)}
         isSubmitLoading={isSubmitLoading}
+        emptySubmitAction={emptySubmitAction}
         onAttentionInputFocus={onAttentionInputFocus}
         onAttentionPromptSend={onAttentionPromptSend}
         onComposerHeightChange={onComposerHeightChange}
@@ -1918,11 +1938,138 @@ function AgentComposer({
 
 /** A workspace tab's composer: `/exit` and `/clear` close or retarget the tab. */
 function PaneAgentComposer(props: AgentComposerProps) {
-  const { agentId, serverId, cwd } = props;
+  const { agentId, serverId, cwd, lastError } = props;
+  const { t } = useTranslation();
   const isCompactFormFactor = useIsCompactFormFactor();
   const paneContext = usePaneContext();
   const openInSidePane = useSettings((settings) => settings.openInSidePane);
   const { workspaceId, tabId, retargetCurrentTab } = paneContext;
+  const client = useHostRuntimeClient(serverId);
+  const isConnected = useHostRuntimeIsConnected(serverId);
+  const toast = useToast();
+  const currentAgentKey = JSON.stringify([serverId, agentId]);
+  const [sendingAgentKey, setSendingAgentKey] = useState<string | null>(null);
+  const [dismissedError, setDismissedError] = useState<{
+    agentKey: string;
+    error: string;
+  } | null>(null);
+  const isSendingContinue = sendingAgentKey === currentAgentKey;
+  const [submitContinueOnce] = useState(createContinueAfterErrorSubmitter);
+  const isAgentTurnActive = useSessionStore(
+    (state) => selectAgentTimelineTurnPresentation(state.sessions[serverId], agentId).isActive,
+  );
+  const hasPendingPermission = useSessionStore((state) => {
+    const session = state.sessions[serverId];
+    const agent = resolveChatAgentFromSession(state, serverId, agentId);
+    if ((agent?.pendingPermissions.length ?? 0) > 0) return true;
+    for (const permission of session?.pendingPermissions.values() ?? []) {
+      if (permission.agentId === agentId) return true;
+    }
+    return false;
+  });
+  const continueActionState = resolveContinueAfterErrorActionState({
+    hasError:
+      Boolean(lastError?.trim()) &&
+      !(dismissedError?.agentKey === currentAgentKey && dismissedError.error === lastError),
+    isAgentTurnActive,
+    hasPendingPermission,
+    isArchived: false,
+    isConnected: Boolean(client && isConnected),
+    isSending: isSendingContinue,
+  });
+
+  useEffect(() => {
+    if (
+      dismissedError &&
+      (dismissedError.agentKey !== currentAgentKey ||
+        dismissedError.error !== lastError ||
+        isAgentTurnActive)
+    ) {
+      setDismissedError(null);
+    }
+  }, [currentAgentKey, dismissedError, isAgentTurnActive, lastError]);
+
+  const handleAttentionPromptSend = useCallback(() => {
+    if (lastError?.trim()) {
+      setDismissedError({ agentKey: currentAgentKey, error: lastError });
+    }
+    onAttentionPromptSend();
+  }, [currentAgentKey, lastError, onAttentionPromptSend]);
+
+  const handleContinueAfterError = useCallback(async () => {
+    if (!client || !isConnected || !lastError || isAgentTurnActive || hasPendingPermission) {
+      return;
+    }
+
+    const currentState = useSessionStore.getState();
+    const currentAgent = resolveChatAgentFromSession(currentState, serverId, agentId);
+    const currentSession = currentState.sessions[serverId];
+    const currentTurn = selectAgentTimelineTurnPresentation(currentSession, agentId);
+    if (
+      !currentAgent ||
+      currentAgent.lastError !== lastError ||
+      currentAgent.archivedAt ||
+      currentTurn.isActive ||
+      (currentAgent.pendingPermissions.length ?? 0) > 0 ||
+      Array.from(currentSession?.pendingPermissions.values() ?? []).some(
+        (permission) => permission.agentId === agentId,
+      )
+    ) {
+      return;
+    }
+
+    try {
+      const didSend = await submitContinueOnce(async () => {
+        setSendingAgentKey(currentAgentKey);
+        try {
+          await dispatchComposerAgentMessage({
+            client,
+            agentId,
+            text: t("agentPanel.continue.message"),
+            attachments: [],
+            uploadImages: async () => [],
+            submission: createMessageSubmissionWriter(serverId),
+          });
+        } finally {
+          setSendingAgentKey(null);
+        }
+      });
+      if (!didSend) return;
+      handleAttentionPromptSend();
+      onMessageSent();
+    } catch (error) {
+      console.error("[AgentPanel] Failed to continue after agent error:", error);
+      toast.error(t("composer.errors.failedToSend"));
+    }
+  }, [
+    agentId,
+    client,
+    currentAgentKey,
+    hasPendingPermission,
+    handleAttentionPromptSend,
+    isAgentTurnActive,
+    isConnected,
+    lastError,
+    onMessageSent,
+    serverId,
+    submitContinueOnce,
+    t,
+    toast,
+  ]);
+  const emptySubmitAction = useMemo(
+    () =>
+      continueActionState === "hidden"
+        ? undefined
+        : {
+            label: t("agentPanel.continue.label"),
+            accessibilityLabel: t("agentPanel.continue.accessibilityLabel"),
+            onSubmit: handleContinueAfterError,
+            disabled: continueActionState === "disabled",
+            loading: continueActionState === "sending",
+            testID: "agent-continue-after-error",
+          },
+    [continueActionState, handleContinueAfterError, t],
+  );
   const { archiveAgent } = useArchiveAgent();
   const closeWorkspaceTab = useWorkspaceLayoutStore((state) => state.closeTab);
   const hideWorkspaceAgent = useWorkspaceLayoutStore((state) => state.hideAgent);
@@ -1996,6 +2143,8 @@ function PaneAgentComposer(props: AgentComposerProps) {
       attachmentScopeKeys={attachmentScopeKeys}
       onOpenWorkspaceAttachment={handleOpenWorkspaceAttachment}
       autoFocus
+      onAttentionPromptSend={handleAttentionPromptSend}
+      emptySubmitAction={emptySubmitAction}
     />
   );
 }

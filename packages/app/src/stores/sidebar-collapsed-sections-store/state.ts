@@ -3,6 +3,7 @@ import { z } from "zod";
 export interface CollapsedProjectsState {
   collapsedProjectKeys: Set<string>;
   collapsedWorkspaceGroupKeys: Set<string>;
+  collapsedWorkspaceKeys: Set<string>;
   collapsedPinned: boolean;
   collapsedWorkspaces: boolean;
   /** The phone sidebar's Plugins group. */
@@ -14,6 +15,7 @@ export interface CollapsedProjectsState {
 export interface PersistedCollapsedProjects {
   collapsedProjectKeys?: string[];
   collapsedWorkspaceGroupKeys?: string[];
+  collapsedWorkspaceKeys?: string[];
   collapsedStatusGroupKeys?: string[];
   collapsedPinned?: boolean;
   collapsedWorkspaces?: boolean;
@@ -26,6 +28,7 @@ export interface PersistedCollapsedProjects {
 export const PersistedCollapsedProjectsSchema: z.ZodType<PersistedCollapsedProjects> = z.object({
   collapsedProjectKeys: z.array(z.string()).optional(),
   collapsedWorkspaceGroupKeys: z.array(z.string()).optional(),
+  collapsedWorkspaceKeys: z.array(z.string()).optional(),
   // COMPAT(sidebarWorkspaceGroupCollapse): added in v0.4.0, remove after 2027-02-14.
   collapsedStatusGroupKeys: z.array(z.string()).optional(),
   collapsedPinned: z.boolean().optional(),
@@ -76,6 +79,41 @@ export function toggleWorkspaceGroupCollapsed(
   return { ...state, collapsedWorkspaceGroupKeys: next };
 }
 
+export function setWorkspaceGroupCollapsed(
+  state: CollapsedProjectsState,
+  workspaceGroupKey: string,
+  collapsed: boolean,
+): CollapsedProjectsState {
+  const next = new Set(state.collapsedWorkspaceGroupKeys);
+  if (collapsed) next.add(workspaceGroupKey);
+  else next.delete(workspaceGroupKey);
+  return { ...state, collapsedWorkspaceGroupKeys: next };
+}
+
+export function toggleWorkspaceCollapsed(
+  state: CollapsedProjectsState,
+  workspaceKey: string,
+): CollapsedProjectsState {
+  const next = new Set(state.collapsedWorkspaceKeys);
+  if (next.has(workspaceKey)) next.delete(workspaceKey);
+  else next.add(workspaceKey);
+  return { ...state, collapsedWorkspaceKeys: next };
+}
+
+export function setWorkspaceCollapsed(
+  state: CollapsedProjectsState,
+  workspaceKey: string,
+  collapsed: boolean,
+): CollapsedProjectsState {
+  const next = new Set(state.collapsedWorkspaceKeys);
+  if (collapsed) {
+    next.add(workspaceKey);
+  } else {
+    next.delete(workspaceKey);
+  }
+  return { ...state, collapsedWorkspaceKeys: next };
+}
+
 export function setProjectCollapsed(
   state: CollapsedProjectsState,
   projectKey: string,
@@ -93,6 +131,7 @@ export function setProjectCollapsed(
 export function serializeCollapsedProjects(state: CollapsedProjectsState): {
   collapsedProjectKeys: string[];
   collapsedWorkspaceGroupKeys: string[];
+  collapsedWorkspaceKeys: string[];
   collapsedPinned: boolean;
   collapsedWorkspaces: boolean;
   collapsedPlugins: boolean;
@@ -101,6 +140,7 @@ export function serializeCollapsedProjects(state: CollapsedProjectsState): {
   return {
     collapsedProjectKeys: Array.from(state.collapsedProjectKeys),
     collapsedWorkspaceGroupKeys: Array.from(state.collapsedWorkspaceGroupKeys),
+    collapsedWorkspaceKeys: Array.from(state.collapsedWorkspaceKeys),
     collapsedPinned: state.collapsedPinned,
     collapsedWorkspaces: state.collapsedWorkspaces,
     collapsedPlugins: state.collapsedPlugins,
@@ -126,12 +166,16 @@ export function mergePersistedCollapsedProjects<S extends CollapsedProjectsState
       Array.from(current.collapsedWorkspaceGroupKeys),
   );
   const restoredPinned = persisted.collapsedPinned ?? current.collapsedPinned;
+  const restoredWorkspaceKeys = deserializeCollapsedKeys(
+    persisted.collapsedWorkspaceKeys ?? Array.from(current.collapsedWorkspaceKeys),
+  );
   const restoredWorkspaces = persisted.collapsedWorkspaces ?? current.collapsedWorkspaces;
   const restoredPlugins = persisted.collapsedPlugins ?? current.collapsedPlugins;
   const restoredArchived = persisted.expandedArchived ?? current.expandedArchived;
   if (
     areSetsEqual(current.collapsedProjectKeys, restoredProjects) &&
     areSetsEqual(current.collapsedWorkspaceGroupKeys, restoredWorkspaceGroups) &&
+    areSetsEqual(current.collapsedWorkspaceKeys, restoredWorkspaceKeys) &&
     current.collapsedPinned === restoredPinned &&
     current.collapsedWorkspaces === restoredWorkspaces &&
     current.collapsedPlugins === restoredPlugins &&
@@ -143,6 +187,7 @@ export function mergePersistedCollapsedProjects<S extends CollapsedProjectsState
     ...current,
     collapsedProjectKeys: restoredProjects,
     collapsedWorkspaceGroupKeys: restoredWorkspaceGroups,
+    collapsedWorkspaceKeys: restoredWorkspaceKeys,
     collapsedPinned: restoredPinned,
     collapsedWorkspaces: restoredWorkspaces,
     collapsedPlugins: restoredPlugins,

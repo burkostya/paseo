@@ -88,11 +88,11 @@ export async function bootstrapWorkspaceRegistries(options: {
     return;
   }
 
-  const existingWorkspaceIdsByCwd = new Map(
+  const existingWorkspacesByCwd = new Map(
     // Startup backfill resolves workspace ownership across archived records too.
     (await options.workspaceRegistry.listAll()).map((workspace) => [
       path.resolve(workspace.cwd),
-      workspace.workspaceId,
+      workspace,
     ]),
   );
   // Startup backfill repairs agents without workspace membership, including archived history.
@@ -136,6 +136,7 @@ export async function bootstrapWorkspaceRegistries(options: {
   const projectRanges = new Map<string, { createdAt: string | null; updatedAt: string | null }>();
   const workspaceUpsertInputs: {
     workspaceId: string;
+    existingWorkspace: Awaited<ReturnType<WorkspaceRegistry["get"]>>;
     membership: ReturnType<typeof classifyDirectoryForProjectMembership>;
     workspaceCwd: string;
     createdAt: string;
@@ -163,8 +164,12 @@ export async function bootstrapWorkspaceRegistries(options: {
     existingProjectRange.updatedAt = maxIsoDate(existingProjectRange.updatedAt, updatedAt);
     projectRanges.set(membership.projectKey, existingProjectRange);
 
+    const existingWorkspace = existingWorkspacesByCwd.get(path.resolve(workspaceCwd));
     workspaceUpsertInputs.push({
-      workspaceId: existingWorkspaceIdsByCwd.get(workspaceCwd) ?? generateWorkspaceId(),
+      workspaceId: existingWorkspace?.workspaceId ?? generateWorkspaceId(),
+      // Bootstrap reconciles filesystem membership; it must preserve a manually assigned parent
+      // instead of replacing it with the default root value on every startup.
+      existingWorkspace: existingWorkspace ?? null,
       membership,
       workspaceCwd,
       createdAt,
@@ -174,22 +179,23 @@ export async function bootstrapWorkspaceRegistries(options: {
 
   await Promise.all(
     workspaceUpsertInputs.flatMap(
-      ({ workspaceId, membership, workspaceCwd, createdAt, updatedAt }) => {
+      ({ workspaceId, existingWorkspace, membership, workspaceCwd, createdAt, updatedAt }) => {
         const projectRange = projectRanges.get(membership.projectKey) ?? {
           createdAt: null,
           updatedAt: null,
         };
         return [
           options.workspaceRegistry.upsert(
-            createPersistedWorkspaceRecord({
-              workspaceId,
-              projectId: membership.projectId,
-              cwd: workspaceCwd,
-              kind: membership.workspaceKind,
-              displayName: membership.workspaceDisplayName,
-              createdAt,
-              updatedAt,
-            }),
+            existingWorkspace ??
+              createPersistedWorkspaceRecord({
+                workspaceId,
+                projectId: membership.projectId,
+                cwd: workspaceCwd,
+                kind: membership.workspaceKind,
+                displayName: membership.workspaceDisplayName,
+                createdAt,
+                updatedAt,
+              }),
           ),
           options.projectRegistry.upsert(
             createPersistedProjectRecord({

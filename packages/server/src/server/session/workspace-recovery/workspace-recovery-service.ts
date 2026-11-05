@@ -52,6 +52,10 @@ export type WorkspaceRecoveryState =
 
 export interface WorkspaceRecoveryService {
   inspect(workspaceId: string): Promise<WorkspaceRecoveryState>;
+  /** Restore one record without walking its descendants. Used by the hierarchy coordinator. */
+  restoreSingle(
+    workspaceId: string,
+  ): Promise<{ workspaceId: string; action: WorkspaceRecoveryAction }>;
   restore(workspaceId: string): Promise<{ workspaceId: string; action: WorkspaceRecoveryAction }>;
 }
 
@@ -191,6 +195,24 @@ export function createWorkspaceRecoveryService(deps: {
       });
     }
     return { workspaceId, action: resolved.kind };
+  }
+
+  async function restoreSingle(
+    workspaceId: string,
+  ): Promise<{ workspaceId: string; action: WorkspaceRecoveryAction }> {
+    const resolved = await resolveRecovery(workspaceId);
+    if (resolved.kind === "unavailable") {
+      throw new Error(resolved.message);
+    }
+    await applyRecoveryPlan(resolved);
+    return { workspaceId, action: resolved.kind };
+  }
+
+  async function applyRecoveryPlan(plan: RecoveryPlan): Promise<void> {
+    if (plan.kind === "restore") {
+      await recreateArchivedWorktree(plan.workspace, plan.sourceRepoRoot);
+    }
+    await deps.unarchiveWorkspace(plan.workspace);
   }
 
   async function recreateArchivedWorktree(
@@ -368,7 +390,7 @@ export function createWorkspaceRecoveryService(deps: {
     return { worktreePath: result.worktreePath, pluginId: null };
   }
 
-  return { inspect, restore };
+  return { inspect, restoreSingle, restore };
 }
 
 function restoreTargetFromWorktreeSource(

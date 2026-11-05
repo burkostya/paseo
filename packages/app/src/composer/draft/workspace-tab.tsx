@@ -50,6 +50,7 @@ import { draftCreationKey } from "@/composer/draft/creation-key";
 
 interface AutoSubmitConfig {
   provider: string;
+  agentProfileId: string | null;
   modeId: string | null;
   model: string | null;
   thinkingOptionId: string | null;
@@ -60,6 +61,7 @@ interface AutoSubmitConfig {
 function resolveAutoSubmitConfig(
   pending: {
     provider: string;
+    agentProfileId?: string | null;
     modeId?: string | null;
     model?: string | null;
     thinkingOptionId?: string | null;
@@ -70,6 +72,7 @@ function resolveAutoSubmitConfig(
   if (!pending) return null;
   return {
     provider: pending.provider,
+    agentProfileId: pending.agentProfileId ?? null,
     modeId: pending.modeId ?? null,
     model: pending.model ?? null,
     thinkingOptionId: pending.thinkingOptionId ?? null,
@@ -111,6 +114,7 @@ function resolveDraftCreateConfig(input: {
   cwd: string;
   autoSubmitConfig: AutoSubmitConfig | null;
   composerState: {
+    selectedAgentProfileId: string | null;
     effectiveModeId: string;
     effectiveModelId: string | null;
     effectiveThinkingOptionId: string | null;
@@ -127,6 +131,7 @@ function resolveDraftCreateConfig(input: {
     provider,
     cwd,
     ...modeIdOverride,
+    agentProfileId: autoSubmitConfig?.agentProfileId ?? composerState.selectedAgentProfileId,
     model: autoSubmitConfig?.model ?? (composerState.effectiveModelId || undefined),
     thinkingOptionId:
       autoSubmitConfig?.thinkingOptionId ?? (composerState.effectiveThinkingOptionId || undefined),
@@ -149,6 +154,7 @@ async function submitDraftCreateRequest(input: {
   autoSubmitConfig: AutoSubmitConfig | null;
   composerState: {
     selectedProvider: string | null;
+    selectedAgentProfileId: string | null;
     effectiveModeId: string;
     effectiveModelId: string | null;
     effectiveThinkingOptionId: string | null;
@@ -219,6 +225,7 @@ function buildDraftAgentSnapshot(input: {
   workspaceDirectory: string | null;
   autoSubmitConfig: AutoSubmitConfig | null;
   composerState: {
+    selectedAgentProfileId: string | null;
     effectiveModelId: string | null;
     effectiveThinkingOptionId: string | null;
     effectiveModeId: string;
@@ -274,6 +281,7 @@ function buildDraftInitialValues(input: {
   if (!input.initialSetup) return undefined;
   return {
     provider: input.initialSetup.provider,
+    agentProfileId: input.initialSetup.agentProfileId,
     modeId: input.initialSetup.modeId,
     model: input.initialSetup.model,
     thinkingOptionId: input.initialSetup.thinkingOptionId,

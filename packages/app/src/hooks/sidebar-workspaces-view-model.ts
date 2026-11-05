@@ -26,6 +26,8 @@ export interface SidebarWorkspacePlacement {
   workspaceKey: string;
   serverId: string;
   workspaceId: string;
+  /** Host-local project identity; optional for legacy structural fixtures. */
+  projectId?: string;
   projectViewKey: string;
   projectName: string;
   projectRootPath?: string;
@@ -34,6 +36,7 @@ export interface SidebarWorkspacePlacement {
   workspaceKind: WorkspaceDescriptor["workspaceKind"];
   background?: boolean;
   name: string;
+  parentWorkspaceId?: string | null;
 }
 
 export interface SidebarStatusWorkspacePlacement extends SidebarWorkspacePlacement {
@@ -55,11 +58,16 @@ export interface SidebarWorkspaceEntry extends SidebarStatusWorkspacePlacement {
   // Prefills the rename input and signals whether a reset is available.
   title: string | null;
   pinnedAt?: string | null;
+  parentWorkspaceId?: string | null;
   labels?: string[];
   // Checkout branch (null when not a git checkout or detached HEAD).
   currentBranch: string | null;
   archivingAt: string | null;
   diffStat: { additions: number; deletions: number } | null;
+  diffComparison?: WorkspaceDescriptor["diffComparison"];
+  diffComparisonV2?: WorkspaceDescriptor["diffComparisonV2"];
+  diffComparisonResolvedBase?: WorkspaceDescriptor["diffComparisonResolvedBase"];
+  diffComparisonError?: string | null;
   prHint: PrHint | null;
   archiveHasUncommittedChanges: boolean | null;
   archiveUnpushedCommitCount: number | null;
@@ -148,6 +156,7 @@ export function createSidebarWorkspaceEntry(input: {
     workspaceKey: `${input.serverId}:${input.workspace.id}`,
     serverId: input.serverId,
     workspaceId: input.workspace.id,
+    projectId: input.workspace.projectId,
     projectViewKey,
     projectName: projectNameForWorkspace(input.workspace),
     projectRootPath: input.workspace.projectRootPath,
@@ -158,6 +167,7 @@ export function createSidebarWorkspaceEntry(input: {
     workspaceKind: input.workspace.workspaceKind,
     background: input.workspace.background,
     name: input.workspace.name,
+    parentWorkspaceId: input.workspace.hierarchyParentWorkspaceId ?? null,
     title: input.workspace.title ?? null,
     pinnedAt: input.workspace.pinnedAt,
     labels: input.workspace.labels ?? EMPTY_WORKSPACE_LABELS,
@@ -169,7 +179,11 @@ export function createSidebarWorkspaceEntry(input: {
     createdAt: input.workspace.createdAt,
     lastUserMessageAt: input.workspace.lastUserMessageAt,
     archivingAt: input.workspace.archivingAt,
-    diffStat: input.workspace.diffStat,
+    diffStat: visibleDiffStat(input.workspace.diffStat),
+    diffComparison: input.workspace.diffComparison,
+    diffComparisonV2: input.workspace.diffComparisonV2,
+    diffComparisonResolvedBase: input.workspace.diffComparisonResolvedBase,
+    diffComparisonError: input.workspace.diffComparisonError,
     prHint: selectPrHintFromStatus(
       input.workspace.githubRuntime?.pullRequest,
       input.workspace.forge,
@@ -291,6 +305,7 @@ function createStructuralWorkspaceEntry(input: {
     workspaceKey: identity.workspaceKey,
     serverId: identity.serverId,
     workspaceId: identity.workspaceId,
+    projectId: identity.projectId,
     projectViewKey: input.project.viewKey,
     projectName: input.project.projectName,
     projectRootPath: input.project.iconWorkingDir,
@@ -298,6 +313,7 @@ function createStructuralWorkspaceEntry(input: {
     projectKind: input.project.projectKind,
     workspaceKind: "checkout",
     name: identity.workspaceId,
+    parentWorkspaceId: null,
   };
 }
 
@@ -308,6 +324,7 @@ function resolveStructuralWorkspaceIdentity(input: {
   workspaceKey: string;
   serverId: string;
   workspaceId: string;
+  projectId?: string;
 } {
   const hostsByLongestPrefix = [...input.project.hosts].sort(
     (left, right) => right.serverId.length - left.serverId.length,
@@ -322,6 +339,7 @@ function resolveStructuralWorkspaceIdentity(input: {
       workspaceKey: input.workspaceKey,
       serverId: host.serverId,
       workspaceId,
+      projectId: host.projectId,
     };
   }
 
@@ -331,6 +349,7 @@ function resolveStructuralWorkspaceIdentity(input: {
       workspaceKey: input.workspaceKey,
       serverId: input.workspaceKey.slice(0, separatorIndex),
       workspaceId: input.workspaceKey.slice(separatorIndex + 1),
+      projectId: undefined,
     };
   }
 
@@ -339,6 +358,7 @@ function resolveStructuralWorkspaceIdentity(input: {
     workspaceKey: `${serverId}:${input.workspaceKey}`,
     serverId,
     workspaceId: input.workspaceKey,
+    projectId: undefined,
   };
 }
 
@@ -606,4 +626,8 @@ export function deriveSidebarLoadingState(input: {
   const isLoading = input.isActive && hasRegisteredHosts && !allHydrated;
   const isInitialLoad = isLoading && !input.hasProjects;
   return { isLoading, isInitialLoad, isRevalidating: false };
+}
+
+function visibleDiffStat(stat: WorkspaceDescriptor["diffStat"]): WorkspaceDescriptor["diffStat"] {
+  return stat && (stat.additions > 0 || stat.deletions > 0) ? stat : null;
 }

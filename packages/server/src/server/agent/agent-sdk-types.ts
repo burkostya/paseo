@@ -751,6 +751,8 @@ export class RewindAppliedError extends Error {
 export interface AgentSessionConfig {
   provider: AgentProvider;
   cwd: string;
+  /** Paseo-owned identity of the launch profile used for this agent. */
+  agentProfileId?: string | null;
   /**
    * Provider-agnostic system/developer instruction string.
    * Mapped by each provider to its native instruction field.
@@ -940,6 +942,16 @@ export interface AgentSession {
   /** `revertConversation` plus file changes, with the same outcome contract. */
   revertBoth?(input: { messageId: string }): Promise<ConversationRewindResult | void>;
   /**
+   * Fork extension (Pi command rewind): resolve the checkpoint message id that stands in for a
+   * command prompt without a user message. Returns null when no checkpoint applies.
+   */
+  resolveRewindTarget?(input: {
+    messageId: string;
+    text: string;
+    timestamp: string;
+    precedingProviderMessageIds: readonly string[];
+  }): Promise<string | null>;
+  /**
    * Out-of-band prompt handler. When non-null, the manager runs the returned
    * handler instead of allocating a turn. The handler emits stream events
    * directly via the provided `emit` callback, which routes through the
@@ -948,7 +960,7 @@ export interface AgentSession {
    * (e.g. /goal pause) reach the provider without canceling the running turn.
    */
   tryHandleOutOfBand?(prompt: AgentPromptInput): {
-    run(ctx: { emit: (event: AgentStreamEvent) => void }): Promise<void>;
+    run(ctx: { emit: (event: AgentStreamEvent) => void; clientMessageId?: string }): Promise<void>;
   } | null;
 }
 

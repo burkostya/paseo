@@ -21,6 +21,7 @@ import {
   type SidebarShortcutSection,
 } from "@/utils/sidebar-shortcuts";
 import { statusWorkspaceGroups, type SidebarWorkspaceGroup } from "./sidebar-labels";
+import { buildWorkspaceTreeRows } from "./workspace-hierarchy";
 import { resolveUngroupedSortForHosts, type SidebarSort } from "./sidebar-sort";
 
 const UNGROUPED_GROUP_KEY = "all";
@@ -51,6 +52,7 @@ export interface SidebarProjectionInput {
   pinnedKeys: PinnedSidebarKeys;
   pinnedWorkspaceOrder: string[];
   workspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
+  allWorkspaceEntriesByKey?: ReadonlyMap<string, SidebarWorkspaceEntry>;
   projectNamesByViewKey: Map<string, string>;
   groupMode: SidebarGroupMode;
   workspaceSort: SidebarSort;
@@ -62,6 +64,8 @@ export interface SidebarProjectionInput {
   collapsedProjectKeys: ReadonlySet<string>;
   collapsedWorkspaceGroupKeys: ReadonlySet<string>;
   t: TFunction;
+  collapsedWorkspaceKeys?: ReadonlySet<string>;
+  shortcutLimit?: number;
 }
 
 export function buildSidebarStructuralProjection(input: {
@@ -107,8 +111,12 @@ export function buildSidebarShortcutModel(input: {
   workspaceGroups: SidebarWorkspaceGroup[];
   pinnedCollapsed: boolean;
   workspacesCollapsed: boolean;
+  workspaceEntriesByKey?: ReadonlyMap<string, SidebarWorkspaceEntry>;
+  allWorkspaceEntriesByKey?: ReadonlyMap<string, SidebarWorkspaceEntry>;
+  collapsedWorkspaceKeys?: ReadonlySet<string>;
   collapsedProjectKeys: ReadonlySet<string>;
   collapsedWorkspaceGroupKeys: ReadonlySet<string>;
+  shortcutLimit?: number;
 }): SidebarShortcutModel {
   const sections: SidebarShortcutSection[] = [];
   if (!input.pinnedCollapsed) {
@@ -118,7 +126,7 @@ export function buildSidebarShortcutModel(input: {
   if (!input.workspacesCollapsed) {
     sections.push(...workspaceSections(input, input.pinnedGroups, input.workspaceGroups));
   }
-  return buildSidebarShortcutSections({ sections });
+  return buildSidebarShortcutSections({ sections, shortcutLimit: input.shortcutLimit });
 }
 
 export function buildSidebarProjection(input: SidebarProjectionInput): SidebarProjection {
@@ -134,8 +142,12 @@ export function buildSidebarProjection(input: SidebarProjectionInput): SidebarPr
     workspaceGroups,
     pinnedCollapsed: input.pinnedCollapsed,
     workspacesCollapsed: input.workspacesCollapsed,
+    workspaceEntriesByKey: input.workspaceEntriesByKey,
+    allWorkspaceEntriesByKey: input.allWorkspaceEntriesByKey,
+    collapsedWorkspaceKeys: input.collapsedWorkspaceKeys,
     collapsedProjectKeys: input.collapsedProjectKeys,
     collapsedWorkspaceGroupKeys: input.collapsedWorkspaceGroupKeys,
+    shortcutLimit: input.shortcutLimit,
   });
 
   return {
@@ -149,6 +161,9 @@ export function buildSidebarProjection(input: SidebarProjectionInput): SidebarPr
 function workspaceSections(
   input: {
     groupMode: SidebarGroupMode;
+    workspaceEntriesByKey?: ReadonlyMap<string, SidebarWorkspaceEntry>;
+    allWorkspaceEntriesByKey?: ReadonlyMap<string, SidebarWorkspaceEntry>;
+    collapsedWorkspaceKeys?: ReadonlySet<string>;
     collapsedProjectKeys: ReadonlySet<string>;
     collapsedWorkspaceGroupKeys: ReadonlySet<string>;
   },
@@ -156,10 +171,20 @@ function workspaceSections(
   workspaceGroups: SidebarWorkspaceGroup[],
 ): SidebarShortcutSection[] {
   if (input.groupMode === "project") {
-    return pinnedGroups.unpinnedProjects.map((project) => ({
-      workspaces: project.workspaces,
-      collapsed: input.collapsedProjectKeys.has(project.viewKey),
-    }));
+    // COMPAT(workspaceHierarchyPlacement): shortcut traversal follows the hierarchy rows the list
+    // renders, not the flat project workspaces.
+    const hierarchyEntries = input.allWorkspaceEntriesByKey ?? input.workspaceEntriesByKey;
+    return pinnedGroups.unpinnedProjects.map((project) => {
+      const rows = buildWorkspaceTreeRows({
+        workspaces: project.workspaces,
+        workspaceEntriesByKey: hierarchyEntries,
+        collapsedKeys: input.collapsedWorkspaceKeys,
+      });
+      return {
+        workspaces: rows.map((row) => row.workspace),
+        collapsed: input.collapsedProjectKeys.has(project.viewKey),
+      };
+    });
   }
   return workspaceGroups.map((group) => ({
     workspaces: group.rows,

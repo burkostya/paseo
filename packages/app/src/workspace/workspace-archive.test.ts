@@ -15,6 +15,7 @@ import { TURN_LIVENESS_IDLE } from "@/timeline/turn-liveness";
 import {
   ARCHIVE_PENDING_INDICATOR_DELAY_MS,
   archiveWorkspaceOptimistically,
+  archiveWorkspaceSubtreeOptimistically,
   archiveWorkspacesOptimistically,
   beginOptimisticWorkspaceArchive,
   isWorkspaceArchiveAttemptPending,
@@ -23,6 +24,7 @@ import {
   subscribeWorkspaceArchiveAttempts,
   undoWorkspaceArchiveOptimistically,
   type WorkspaceArchiveTarget,
+  type WorkspaceArchiveHierarchyClient,
 } from "@/workspace/workspace-archive";
 
 const SERVER_ID = "workspace-archive-test";
@@ -78,6 +80,22 @@ function createClient(
   archiveWorkspace: DaemonClient["archiveWorkspace"],
 ): Pick<DaemonClient, "archiveWorkspace"> {
   return { archiveWorkspace };
+}
+
+function createHierarchyClient(
+  archiveWorkspaceSubtree: WorkspaceArchiveHierarchyClient["archiveWorkspaceSubtree"],
+): WorkspaceArchiveHierarchyClient {
+  return {
+    archiveWorkspace: async () => archivePayload({ workspaceId: "unused" }),
+    inspectWorkspaceSubtree: async () => ({
+      workspaceId: "unused",
+      error: null,
+      entries: [],
+      expectedWorkspaceIds: [],
+      changingWorkspaceIds: [],
+    }),
+    archiveWorkspaceSubtree,
+  };
 }
 
 function deferred<T>(): {

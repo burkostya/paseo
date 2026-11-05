@@ -8,7 +8,6 @@ import {
 import type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
 
 const PINNED_POLICY = { kind: "pinned" } as const;
-
 interface LimitedSidebarGroupInput<T> {
   items: readonly T[];
   selection: ActiveWorkspaceSelection | null;
@@ -21,16 +20,18 @@ interface LimitedSidebarGroupInput<T> {
   collapsed: boolean;
   policy?: SidebarGroupVisibilityPolicy<T>;
 }
-
 export function useLimitedSidebarGroup<T extends SidebarGroupItem>({
   items,
   selection,
   expanded,
   collapsed,
   policy = PINNED_POLICY,
-}: LimitedSidebarGroupInput<T>): SidebarGroupVisibility<T> {
-  return useMemo(
+}: LimitedSidebarGroupInput<T>): SidebarGroupVisibility<T> & {
+  expanded: boolean;
+} {
+  const visibility = useMemo(
     () => selectSidebarGroupVisibility({ items, expanded, collapsed, policy, selection }),
     [collapsed, expanded, items, policy, selection],
   );
+  return { ...visibility, expanded };
 }

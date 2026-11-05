@@ -899,10 +899,3 @@ export async function expectComposerMode(page: Page, modeLabel: string): Promise
     page.getByRole("button", { name: `Select agent mode (${modeLabel})`, exact: true }).first(),
   ).toBeVisible({ timeout: 30_000 });
 }
-
-/** The composer never shows the profile's name — a profile is not a selection. */
-export async function expectComposerDoesNotName(page: Page, profileName: string): Promise<void> {
-  await expect(
-    page.locator('[data-testid="message-input-root"]:visible').getByText(profileName),
-  ).toHaveCount(0);
-}
