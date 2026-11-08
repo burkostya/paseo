@@ -130,6 +130,7 @@ export class PluginRegistry {
           composerItems: [],
           newWorkspaceItems: [],
           workspacePanels: [],
+          vcsContributions: [],
           commandCenterItems: [],
           clientSlashCommands: [],
           attachmentSources: [],

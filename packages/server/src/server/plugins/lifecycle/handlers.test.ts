@@ -604,3 +604,34 @@ test("agent creation hooks keep the workspace, including from plugins that omit 
     validateBeforeResult("agent.create.before", request, { ...request, workspaceId: "wks_b" }),
   ).rejects.toThrow("agent.create.before hooks cannot change the workspace");
 });
+
+test("working-copy hooks can select a revision but cannot redirect creation", async () => {
+  const request = {
+    binding: {
+      providerId: "fixture",
+      repositoryId: "repo",
+      workingCopyId: "source",
+      root: "/source",
+      cwd: "/source/sub",
+    },
+    input: { root: "/copies/task", name: "task", revision: "one" },
+  };
+  expect(
+    await validateBeforeResult("working-copy.create.before", request, {
+      ...request,
+      input: { ...request.input, revision: "two" },
+    }),
+  ).toEqual({ ...request, input: { ...request.input, revision: "two" } });
+  await expect(
+    validateBeforeResult("working-copy.create.before", request, {
+      ...request,
+      input: { ...request.input, root: "/elsewhere" },
+    }),
+  ).rejects.toThrow("cannot change the source or destination");
+  await expect(
+    validateBeforeResult("working-copy.create.before", request, {
+      ...request,
+      binding: { ...request.binding, cwd: "/another" },
+    }),
+  ).rejects.toThrow("cannot change the source or destination");
+});

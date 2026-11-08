@@ -2283,6 +2283,21 @@ export class VoiceAssistantWebSocketServer {
         ...(this.tunnelManager ? { tunnelProviders: true } : {}),
         // COMPAT(usageReportUpdates): added in v0.18.2, remove gate after 2027-05-27.
         usageReportUpdates: true,
+
+        vcsProviders: true,
+        vcsObservation: true,
+        vcsWorkingCopies: true,
+        vcsWorkingCopySources: true,
+        vcsComparisonSettings: true,
+        vcsActionPreview: true,
+        vcsComparisonContext: true,
+        vcsWorkingCopySelection: true,
+        vcsProjectReads: true,
+        vcsForgeCheckout: true,
+        vcsPublication: true,
+        vcsDiffFiles: true,
+        vcsComparisonViews: true,
+        vcsBaseComparisons: true,
         // COMPAT(skillManagement): added in v0.4.0, remove gate after 2027-08-16.
         skillManagement: true,
         // COMPAT(idleRuntimeCleanupSetting): added in v0.13.0, remove gate after 2027-04-26.

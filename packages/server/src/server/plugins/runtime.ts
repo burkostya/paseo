@@ -156,6 +156,8 @@ interface LoadedPlugin {
   providers: readonly PluginProviderMetadata[];
   usageSources: readonly PluginUsageSourceMetadata[];
   tunnelProviders: readonly PluginTunnelProviderMetadata[];
+
+  vcsProviders: readonly { id: string; label: string; detectionPriority?: number }[];
   child: PluginChild | null;
   outputCapture: PluginOutputCapture | null;
   pending: Map<string, PendingInvocation>;
@@ -507,6 +509,12 @@ export class PluginRuntime {
     return this.plugins.get(pluginId)?.providers ?? [];
   }
 
+  getVcsProviderRegistrations(
+    pluginId: string,
+  ): readonly { id: string; label: string; detectionPriority?: number }[] {
+    return this.plugins.get(pluginId)?.vcsProviders ?? [];
+  }
+
   getUsageSourceRegistrations(pluginId: string): readonly PluginUsageSourceMetadata[] {
     return this.plugins.get(pluginId)?.usageSources ?? [];
   }
@@ -848,9 +856,9 @@ export class PluginRuntime {
     await Promise.all(this.pendingEvents);
   }
 
-  async wait(
-    name: "worktree.create.after",
-    payload: PluginHookPayload<"worktree.create.after">,
+  async wait<Name extends "worktree.create.after" | "working-copy.create.after">(
+    name: Name,
+    payload: PluginHookPayload<Name>,
   ): Promise<void> {
     const plugins = [...this.plugins.values()].sort((left, right) =>
       left.id.localeCompare(right.id),
@@ -1193,6 +1201,8 @@ export class PluginRuntime {
         providers: [],
         usageSources: [],
         tunnelProviders: [],
+
+        vcsProviders: [],
         child: null,
         outputCapture: null,
         pending: new Map(),
@@ -1328,6 +1338,8 @@ export class PluginRuntime {
       providers: ready.providers ?? [],
       usageSources: ready.usageSources ?? [],
       tunnelProviders: ready.tunnelProviders ?? [],
+
+      vcsProviders: ready.vcsProviders ?? [],
       child,
       outputCapture,
       pending,

@@ -55,6 +55,7 @@ function installation(invoked: string[]): InstalledPlugin {
     composerItems: [],
     newWorkspaceItems: [],
     workspacePanels: [],
+    vcsContributions: [],
     commandCenterItems: [],
     clientSlashCommands: [],
     attachmentSources: [],

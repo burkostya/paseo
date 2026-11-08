@@ -1,5 +1,8 @@
 import { commandRunHook } from "./command-run-hook.js";
 import type { PluginLifecycle } from "./plugins/lifecycle/index.js";
+
+import type { WorkspaceVcsService } from "./workspace-vcs-service.js";
+import type { VcsWorkingCopyRecord } from "@getpaseo/protocol/vcs";
 import { resolve } from "node:path";
 
 import type { Logger } from "pino";
@@ -38,11 +41,15 @@ export type ActiveWorkspaceRef = Pick<
   PersistedWorkspaceRecord,
   "workspaceId" | "cwd" | "kind" | "worktreeRoot" | "isPaseoOwnedWorktree" | "mainRepoRoot"
 > & {
+  projectId?: string;
   worktreeManagerPluginId?: string | null;
+  vcsWorkingCopy?: VcsWorkingCopyRecord;
+  vcsBinding?: PersistedWorkspaceRecord["vcsBinding"];
   untrustedSource?: PersistedWorkspaceRecord["untrustedSource"];
 };
 
 export interface ArchiveDependencies {
+  vcs?: WorkspaceVcsService;
   paseoHome?: string;
   // Base directory that may hold worktrees across repositories.
   paseoWorktreesBaseRoot?: string;
@@ -125,6 +132,8 @@ export async function requireActiveWorkspaceForArchive(
 }
 
 interface BackingDirectory {
+  vcsWorkingCopy?: VcsWorkingCopyRecord;
+  workspaceId?: string;
   path: string;
   isPaseoOwnedWorktree: boolean;
   // True when the directory backs a worktree workspace (or a worktree-scope
@@ -430,6 +439,20 @@ async function resolveWorkspaceBackingDirectory(
 ): Promise<BackingDirectory> {
   const worktreeManagerPluginId = workspace.worktreeManagerPluginId ?? null;
   const untrustedSource = workspace.untrustedSource ?? null;
+  if (workspace.vcsWorkingCopy) {
+    return {
+      path: resolve(workspace.vcsWorkingCopy.binding.root),
+      vcsWorkingCopy: workspace.vcsWorkingCopy,
+      workspaceId: workspace.workspaceId,
+      isPaseoOwnedWorktree: false,
+      expectsPaseoOwnership: workspace.vcsWorkingCopy.owned,
+      registryProven: true,
+      mainRepoRoot: null,
+      paseoWorktreesRoot: null,
+      worktreeManagerPluginId: null,
+      untrustedSource,
+    };
+  }
   if (workspace.isPaseoOwnedWorktree === false) {
     return {
       path: resolve(workspace.worktreeRoot ?? workspace.cwd),
@@ -548,6 +571,79 @@ async function archiveTargetRecords(
   return { archivedAgents, archivedWorkspaceIds };
 }
 
+interface ProviderRemovalInput {
+  dependencies: ArchiveDependencies;
+  target: ArchiveTarget;
+  archivedWorkspaceIds: string[];
+  workspaceId: string;
+  record: VcsWorkingCopyRecord;
+  backing: BackingDirectory;
+  checkpoint: () => void;
+}
+async function removeProviderDirectory({
+  dependencies,
+  target,
+  archivedWorkspaceIds,
+  workspaceId,
+  record: workingCopy,
+  backing,
+  checkpoint,
+}: ProviderRemovalInput) {
+  if (!workingCopy.owned) return { removedDirectory: false };
+  if (!archivedWorkspaceIds.length) return { removedDirectory: false };
+  if (!dependencies.vcs)
+    return {
+      removedDirectory: false,
+      directoryLeftBehind: {
+        path: workingCopy.binding.root,
+        reason: "VCS recovery service is unavailable; directory retained",
+      },
+    };
+  const root = workingCopy.binding.root;
+  const remaining = await dependencies.listActiveWorkspaces();
+  if (
+    !(await isDirectoryUnreferenced(
+      remaining,
+      backing,
+      new Set(archivedWorkspaceIds),
+      dependencies,
+    ))
+  ) {
+    return { removedDirectory: false };
+  }
+  checkpoint();
+  return dependencies.vcs.archiveWorkingCopy(workspaceId, async (record) => {
+    const targets = target.teardownTargets.filter(
+      (entry) => entry.workspaceId === null || archivedWorkspaceIds.includes(entry.workspaceId),
+    );
+    const { allowed, blockedSource } = await filterAllowedTeardownTargets(
+      dependencies,
+      targets,
+      target.checkoutWorkspaceIds,
+    );
+    if (blockedSource || (await dependencies.isCheckoutUntrusted(root)))
+      throw new Error("Working copy is not approved for teardown");
+    for (const entry of uniqueTeardownTargets(allowed))
+      await runWorktreeTeardownCommands({
+        worktreePath: record.binding.root,
+        teardownCwd: entry.cwd,
+        prepareCommand: commandRunHook(dependencies.lifecycle, {
+          workspaceId: entry.workspaceId,
+          cwd: entry.cwd,
+          purpose: "teardown",
+        }),
+        runtimeEnv: {
+          PASEO_VCS_PROVIDER: record.binding.providerId,
+          PASEO_WORKING_COPY_PATH: record.binding.root,
+          PASEO_SOURCE_CHECKOUT_PATH: record.source?.root ?? record.binding.root,
+          PASEO_ROOT_PATH: record.source?.root ?? record.binding.root,
+          PASEO_WORKTREE_PATH: record.binding.root,
+          PASEO_BRANCH_NAME: "",
+        },
+      });
+  });
+}
+
 async function maybeRemoveDirectory(
   dependencies: ArchiveDependencies,
   request: { requestId: string; checkpoint: () => void },
@@ -558,6 +654,16 @@ async function maybeRemoveDirectory(
   directoryLeftBehind?: { path: string; reason: string };
 }> {
   const backing = target.backing;
+  if (backing?.vcsWorkingCopy && backing.workspaceId)
+    return removeProviderDirectory({
+      dependencies,
+      target,
+      archivedWorkspaceIds,
+      workspaceId: backing.workspaceId,
+      record: backing.vcsWorkingCopy,
+      backing,
+      checkpoint: request.checkpoint,
+    });
   if (!backing?.isPaseoOwnedWorktree) {
     // Missing ownership proof for a worktree-backed directory: the record
     // still archives, but the directory is left in place and surfaced.

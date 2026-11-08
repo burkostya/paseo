@@ -61,6 +61,7 @@ function installation(
     composerItems: [],
     newWorkspaceItems: [],
     workspacePanels: [],
+    vcsContributions: [],
     commandCenterItems: [],
     clientSlashCommands: [],
     attachmentSources: [],

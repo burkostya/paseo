@@ -112,6 +112,7 @@ export type GlabCommandRunner = (
 ) => Promise<GlabCommandResult>;
 
 export interface CreateGitLabServiceOptions {
+  repositoryUrl?: string;
   runner?: GlabCommandRunner;
   resolveGlabPath?: () => Promise<string | null>;
   resolveRemoteUrl?: (cwd: string) => Promise<string | null>;
@@ -951,19 +952,56 @@ function gitLabNumberQuery(query: string | undefined): string | null {
 }
 
 export function createGitLabService(options: CreateGitLabServiceOptions = {}): ForgeService {
+  const publicationRepository = options.repositoryUrl
+    ? parseGitRemoteLocation(options.repositoryUrl)
+    : null;
+  if (options.repositoryUrl && !publicationRepository)
+    throw new Error("Invalid GitLab repository URL");
   const runner = options.runner ?? runGlabCommand;
   const resolveGlab = createCachedCliPathResolver(options.resolveGlabPath ?? resolveGlabPath);
-  const resolveRemoteUrl = options.resolveRemoteUrl ?? defaultResolveRemoteUrl;
+  const resolveRemoteUrl = options.repositoryUrl
+    ? async () => options.repositoryUrl!
+    : (options.resolveRemoteUrl ?? defaultResolveRemoteUrl);
 
   async function runRaw(
     args: string[],
     runOptions: GlabCommandRunnerOptions,
   ): Promise<GlabCommandResult> {
     try {
+      // `glab api` has no --repo support; bind its host and built-in endpoint placeholders explicitly.
+      const host = publicationRepository
+        ? `${publicationRepository.host}${publicationRepository.port ? `:${publicationRepository.port}` : ""}`
+        : null;
+      const scopedArgs =
+        publicationRepository && args[0] === "api"
+          ? [
+              ...args.map((arg) =>
+                arg.startsWith("projects/")
+                  ? arg.replace(
+                      /:(?:fullpath|id)\b/g,
+                      encodeURIComponent(publicationRepository.path),
+                    )
+                  : arg,
+              ),
+              "--hostname",
+              host!,
+            ]
+          : args;
+      const scopedOptions = options.repositoryUrl
+        ? {
+            ...runOptions,
+            envOverlay: {
+              ...runOptions.envOverlay,
+              GITLAB_REPO: options.repositoryUrl,
+              GITLAB_HOST: host!,
+              GLAB_API_PROTOCOL: publicationRepository?.transport === "http" ? "http" : "https",
+            },
+          }
+        : runOptions;
       return await runWithResolvedCliPath({
         resolvePath: resolveGlab,
         createMissingError: () => new GlabCliMissingError(),
-        run: (glabPath) => runner(args, { ...runOptions, executablePath: glabPath }),
+        run: (executablePath) => runner(scopedArgs, { ...scopedOptions, executablePath }),
       });
     } catch (error) {
       throw glabCliRunner.normalizeError(error, { args, cwd: runOptions.cwd });

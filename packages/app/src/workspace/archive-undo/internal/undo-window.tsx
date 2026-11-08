@@ -178,7 +178,10 @@ export async function archiveWorkspacesWithUndo(input: {
   }
 
   const started = input.entries.map((entry) => {
-    const archive = beginOptimisticWorkspaceArchive(entry);
+    const archive = beginOptimisticWorkspaceArchive({
+      ...entry,
+      onWarning: (warning) => input.toast.show(warning, { variant: "warning", durationMs: null }),
+    });
     const windowEntry: UndoWindowEntry = {
       ...entry,
       hidden: archive.hidden,

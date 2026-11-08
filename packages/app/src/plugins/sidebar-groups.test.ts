@@ -42,6 +42,7 @@ function installed(
     composerItems: [],
     newWorkspaceItems: [],
     workspacePanels: [],
+    vcsContributions: [],
     commandCenterItems: [],
     clientSlashCommands: [],
     attachmentSources: [],

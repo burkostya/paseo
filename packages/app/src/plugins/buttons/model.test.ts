@@ -31,6 +31,7 @@ function installation(): InstalledPlugin {
     composerItems: [],
     newWorkspaceItems: [],
     workspacePanels: [],
+    vcsContributions: [],
     commandCenterItems: [],
     clientSlashCommands: [],
     attachmentSources: [],

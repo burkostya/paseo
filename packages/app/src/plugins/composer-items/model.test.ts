@@ -35,6 +35,7 @@ function installed(): InstalledPlugin {
     legacySidebarItems: [],
     sidebarViews: [],
     filePanels: [],
+    vcsContributions: [],
     composerItems: [],
     newWorkspaceItems: [],
     workspaceRowBadgeItems: [],

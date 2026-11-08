@@ -72,6 +72,8 @@ export interface NewWorkspaceFormProps {
    * one, focus returns to the field that opened the picker.
    */
   restoreFocusRef?: RefObject<unknown>;
+
+  vcsBase?: ReactNode;
   project: PickerControl & {
     options: ComboboxOption[];
     projectByOptionId: Map<string, HostProjectListItem>;
@@ -93,6 +95,7 @@ export interface NewWorkspaceFormProps {
   };
   isolation: PickerControl & {
     choice: IsolationChoice;
+    copyLabel?: string;
     canCreateWorktree: boolean;
     onSelect: (isolation: Isolation) => void;
     /** The project's worktrees other than its own directory, newest first. */
@@ -191,7 +194,8 @@ function useIsolationPicker(input: {
 } {
   const { t } = useTranslation();
   const { isolation, projectDirectory, isPending } = input;
-  const { canCreateWorktree, choice, existingWorktrees, onSelect, onOpenChange } = isolation;
+  const { canCreateWorktree, choice, copyLabel, existingWorktrees, onSelect, onOpenChange } =
+    isolation;
   const { existingWorktreePath, onChooseExistingWorktree } = isolation;
   const newestWorktree = existingWorktrees[0];
   // The worktree options are omitted entirely (not disabled) when they cannot apply: a project
@@ -203,10 +207,10 @@ function useIsolationPicker(input: {
       description: projectDirectory ? shortenPath(projectDirectory) : undefined,
     };
     if (!canCreateWorktree) return [local];
-    const worktree = { id: "worktree", label: t("newWorkspace.isolation.worktree") };
+    const worktree = { id: "worktree", label: copyLabel ?? t("newWorkspace.isolation.worktree") };
     if (!newestWorktree) return [local, worktree];
     return [local, worktree, { id: "existing", label: t("newWorkspace.isolation.existing") }];
-  }, [canCreateWorktree, newestWorktree, projectDirectory, t]);
+  }, [canCreateWorktree, copyLabel, newestWorktree, projectDirectory, t]);
   const handleSelect = useCallback(
     (id: string) => {
       // The newest worktree is the likeliest one to return to, so it is the first pick.
@@ -225,7 +229,7 @@ function useIsolationPicker(input: {
   );
   const value = {
     local: t("newWorkspace.isolation.local"),
-    worktree: t("newWorkspace.isolation.worktree"),
+    worktree: copyLabel ?? t("newWorkspace.isolation.worktree"),
     existing: t("newWorkspace.isolation.existing"),
   }[choice];
   const icon = { local: folderIcon, worktree: branchIcon, existing: existingWorktreeIcon }[choice];
@@ -525,7 +529,7 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
       />
     ) : null;
   // Which one shows follows the isolation; they share a slot.
-  const baseField = worktreeField ?? refField;
+  const baseField = worktreeField ?? props.vcsBase ?? refField;
   const launchField = (
     <LaunchControl
       variant={variant}

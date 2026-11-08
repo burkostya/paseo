@@ -88,6 +88,7 @@ function makeInstalledPlugin(input: {
     legacySidebarItems: [],
     workspaceRowBadgeItems: [],
     filePanels: [],
+    vcsContributions: [],
     composerItems: [],
     newWorkspaceItems: [],
     workspacePanels: [],

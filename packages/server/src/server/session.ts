@@ -1,4 +1,10 @@
 import { DiffSession } from "./diff/index.js";
+
+import { savedVcsComparison, workspaceComparisonDefaults } from "./vcs-comparison-settings.js";
+import { handleVcsObservation } from "./session/vcs/observation.js";
+import { resolveWorkspaceVcsService } from "./workspace-vcs-service.js";
+import { VcsInboundMessageSchema } from "@getpaseo/protocol/vcs-rpc";
+import { handleWorkspaceVcsRequest } from "./session/vcs/index.js";
 import { type WorkspaceRuntimeStore } from "./workspace-runtime-store/index.js";
 import type { AgentMessageBehavior, AgentMessageDelivery } from "./agent/agent-messages/index.js";
 import { AgentDirectory, type BackgroundVisibility } from "./agent/directory.js";
@@ -183,6 +189,7 @@ import { listProjectSuggestions, ProjectSuggestionsRequestError } from "./projec
 import {
   checkoutLiteFromGitSnapshot,
   checkoutFromPersistedWorkspacePlacement,
+  legacyProjectKind,
   deriveWorkspaceDisplayName,
 } from "./workspace-registry-model.js";
 import { resolveWorkspaceIdForPath } from "./resolve-workspace-id-for-path.js";
@@ -294,6 +301,7 @@ import {
 import { WorkspaceAutoName } from "./workspace-auto-name.js";
 import {
   createPaseoWorktreeWorkflow as createWorktreeWorkflow,
+  runWorktreeSetupInBackground,
   type CreatePaseoWorktreeWorkflowResult,
   handleCreatePaseoWorktreeRequest as handleCreateWorktreeRequest,
   handlePaseoWorktreeArchiveRequest as handleWorktreeArchiveRequest,
@@ -516,6 +524,23 @@ const nodeSessionFileSystem: SessionFileSystem = {
 // Stub types for features under development (modules not yet available)
 type AgentMcpTransportFactory = () => Promise<unknown>;
 
+const LEGACY_GIT_MUTATIONS = new Set([
+  "checkout_switch_branch_request",
+  "checkout.rename_branch.request",
+  "checkout_commit_request",
+  "checkout_merge_request",
+  "checkout_merge_from_base_request",
+  "checkout_pull_request",
+  "checkout_push_request",
+  "checkout.discard_changes.request",
+  "checkout_pr_create_request",
+  "checkout_pr_merge_request",
+  "checkout.forge.set_auto_merge.request",
+  "checkout.github.set_auto_merge.request",
+  "stash_save_request",
+  "stash_pop_request",
+]);
+
 export interface SessionOptions {
   connectedHosts?: ConnectedHosts;
   tunnelManager?: TunnelManager;
@@ -615,6 +640,8 @@ export interface SessionOptions {
       listener: (report: import("@getpaseo/protocol/messages").UsageReportEntry) => void,
     ): () => void;
     catalog(): Array<{ id: string; clientBundle: string; clientBundleHash?: string }>;
+    listVcsProviders: import("./plugins/index.js").PluginService["listVcsProviders"];
+    invokeVcs: import("./plugins/index.js").PluginService["invokeVcs"];
     invokePluginRpc(pluginId: string, method: string, input: unknown): Promise<unknown>;
     subscribePluginRpc(
       pluginId: string,
@@ -1118,6 +1145,9 @@ export class Session {
           sessionLogger: this.sessionLogger,
         }),
       withCheckoutLock: this.workspaceBaseBranch.withCheckoutLock,
+
+      paseoHome: this.paseoHome,
+      vcsPlugins: this.pluginRuntime,
       lifecycle: this.pluginRuntime,
       serverId,
       workspaceRegistry: this.workspaceRegistry,
@@ -1127,6 +1157,13 @@ export class Session {
       logger: this.sessionLogger,
     });
     this.workspaceRecovery = createWorkspaceRecoveryService({
+      vcs: this.pluginRuntime
+        ? resolveWorkspaceVcsService({
+            projects: this.projectRegistry,
+            workspaces: this.workspaceRegistry,
+            plugins: this.pluginRuntime,
+          })
+        : undefined,
       paseoHome: this.paseoHome,
       worktreesRoot: this.worktreesRoot,
       worktreeManagers: this.pluginRuntime,
@@ -2543,6 +2580,7 @@ export class Session {
     const snapshot = this.workspaceRuntimeStore.get(workspace.cwd);
     const checkout = checkoutFromPersistedWorkspacePlacement({
       workspace,
+      vcsProviderId: project.vcsProviderId,
       // COMPAT(workspacePlacementBackfill): added in v0.1.107, remove after 2027-01-15.
       // Legacy records can lack branch and worktreeRoot because persisted registries
       // are not migrated in place.
@@ -2853,6 +2891,7 @@ export class Session {
       this.dispatchCreationMessage(msg, source) ??
       this.dispatchAgentLifecycleMessage(msg) ??
       this.dispatchConfigMessage(msg, source) ??
+      this.dispatchVcsMessage(msg) ??
       this.dispatchCheckoutMessage(msg) ??
       this.dispatchWorkspaceLifecycleMessage(msg) ??
       this.dispatchWorkspaceFileMessage(msg, source) ??
@@ -3525,8 +3564,56 @@ export class Session {
     }
   }
 
-  // eslint-disable-next-line complexity
+  private dispatchVcsMessage(msg: SessionInboundMessage): Promise<void> | undefined {
+    if (!msg.type.startsWith("vcs.")) return undefined;
+    if (msg.type === "vcs.snapshot.get.request" && msg.subscribe)
+      return handleVcsObservation(msg, {
+        plugins: this.pluginRuntime,
+        workspaces: this.workspaceRegistry,
+        projects: this.projectRegistry,
+        delivery: this.delivery,
+        supports: (capability) => this.supports(capability),
+        emit: (message) => this.emit(message),
+      });
+    return handleWorkspaceVcsRequest(VcsInboundMessageSchema.parse(msg), {
+      runtime: this.workspaceRuntimeStore,
+      forge: this.workspaceGitService.resolveForgeRepository
+        ? {
+            resolveRepository: (remoteUrl) =>
+              this.workspaceGitService.resolveForgeRepository!(remoteUrl),
+          }
+        : undefined,
+      plugins: this.pluginRuntime,
+      workspaces: this.workspaceRegistry,
+      projects: this.projectRegistry,
+    }).then((response) => {
+      this.emit(response);
+      return undefined;
+    });
+  }
+
   private dispatchCheckoutMessage(msg: SessionInboundMessage): Promise<void> | undefined {
+    if (
+      this.pluginRuntime &&
+      LEGACY_GIT_MUTATIONS.has(msg.type) &&
+      "cwd" in msg &&
+      typeof msg.cwd === "string"
+    ) {
+      const vcs = resolveWorkspaceVcsService({
+        projects: this.projectRegistry,
+        workspaces: this.workspaceRegistry,
+        plugins: this.pluginRuntime,
+      });
+      return vcs.runLegacyGit(
+        msg.cwd,
+        () => this.dispatchLegacyCheckoutMessage(msg) ?? Promise.resolve(),
+      );
+    }
+    return this.dispatchLegacyCheckoutMessage(msg);
+  }
+
+  // eslint-disable-next-line complexity
+  private dispatchLegacyCheckoutMessage(msg: SessionInboundMessage): Promise<void> | undefined {
     if (msg.type === "git.comparison.set.request") return this.handleDiffComparisonSetRequest(msg);
     switch (msg.type) {
       case "diff.subscribe.request":
@@ -4267,6 +4354,13 @@ export class Session {
       if (request.target.kind === "project") {
         const updated = await this.projectRegistry.update(request.target.projectId, (record) => ({
           ...record,
+          vcsComparisonSettings: {
+            ...record.vcsComparisonSettings,
+            git: savedVcsComparison(
+              useV2 ? { diffComparisonV2: comparisonV2 } : { diffComparison: comparison },
+              "git",
+            ),
+          },
           diffComparison: useV2 ? undefined : comparison,
           diffComparisonV2: useV2 ? comparisonV2 : undefined,
           updatedAt,
@@ -4278,6 +4372,13 @@ export class Session {
           request.target.workspaceId,
           (record) => ({
             ...record,
+            vcsComparisonSettings: {
+              ...record.vcsComparisonSettings,
+              git: savedVcsComparison(
+                useV2 ? { diffComparisonV2: comparisonV2 } : { diffComparison: comparison },
+                "git",
+              ),
+            },
             diffComparison: useV2 ? undefined : comparison,
             diffComparisonV2: useV2 ? comparisonV2 : undefined,
             updatedAt,
@@ -5040,6 +5141,7 @@ export class Session {
           workspaceId: record.workspaceId,
           status: archived?.archivedAt ? "succeeded" : "failed",
           error: archived?.archivedAt ? null : "Workspace remained active after archive",
+          warning: archiveDirectoryWarning(outcome.result),
         });
       } catch (error) {
         results.set(record.workspaceId, {
@@ -5089,16 +5191,13 @@ export class Session {
         continue;
       }
       try {
-        await this.workspaceRecovery.restoreSingle(record.workspaceId);
+        await this.restoreWorkspaceAndEmit(record.workspaceId);
         const restored = await this.workspaceRegistry.get(record.workspaceId);
         results.set(record.workspaceId, {
           workspaceId: record.workspaceId,
           status: restored?.archivedAt ? "failed" : "succeeded",
           error: restored?.archivedAt ? "Workspace remained archived after restore" : null,
         });
-        if (restored && !restored.archivedAt) {
-          await this.notifyWorkspaceRecovered(restored);
-        }
       } catch (error) {
         results.set(record.workspaceId, {
           workspaceId: record.workspaceId,
@@ -6456,6 +6555,14 @@ export class Session {
         paseoWorktreesBaseRoot: this.worktreesRoot,
         worktreeManagers: this.pluginRuntime,
         workspaceArchiveOperations: this.workspaceArchiveOperations,
+
+        vcs: this.pluginRuntime
+          ? resolveWorkspaceVcsService({
+              projects: this.projectRegistry,
+              workspaces: this.workspaceRegistry,
+              plugins: this.pluginRuntime,
+            })
+          : undefined,
         github: this.github,
         workspaceGitService: this.workspaceGitService,
         agentManager: this.agentManager,
@@ -6934,6 +7041,13 @@ export class Session {
       metadata: workspace.metadata,
       background: workspace.background,
       parentWorkspaceId: workspace.parentWorkspaceId,
+      vcsProviderId: resolvedProjectRecord?.vcsProviderId,
+      vcsSavedComparison: resolvedProjectRecord?.vcsProviderId
+        ? savedVcsComparison(workspace, resolvedProjectRecord.vcsProviderId)
+        : undefined,
+      vcsComparisonDefaults: resolvedProjectRecord
+        ? workspaceComparisonDefaults(workspace, resolvedProjectRecord, comparison)
+        : undefined,
       archivingAt: null,
       status: "done",
       statusEnteredAt: null,
@@ -6983,7 +7097,7 @@ export class Session {
   ): Promise<WorkspaceDescriptorPayload> {
     const base = await this.describeWorkspaceRecord(workspace, projectRecord);
     const snapshot = this.workspaceRuntimeStore.get(workspace.cwd);
-    if (!snapshot) {
+    if (!snapshot || (base.vcsProviderId && base.vcsProviderId !== "git")) {
       return base;
     }
 
@@ -7297,6 +7411,7 @@ export class Session {
     const icon = await this.projectIcons.snapshot(project);
     return {
       projectId: project.projectId,
+      vcsProviderId: project.vcsProviderId,
       ...(project.projectKey ? { projectKey: project.projectKey } : {}),
       projectDisplayName: resolveProjectDisplayName(project),
       projectCustomName: project.customName ?? null,
@@ -7305,7 +7420,7 @@ export class Session {
       projectCustomIconRevision: project.customIconRevision ?? null,
       projectIconRevision: icon.revision,
       projectRootPath: project.rootPath,
-      projectKind: project.kind,
+      projectKind: legacyProjectKind(project),
     };
   }
 
@@ -7411,6 +7526,7 @@ export class Session {
     },
   ): Promise<CreatePaseoWorktreeResult> {
     const result = await createPaseoWorktree(input, {
+      vcsPlugins: this.pluginRuntime,
       lifecycle: this.pluginRuntime,
       worktreeManagers: this.pluginRuntime,
       github: this.github,
@@ -7438,6 +7554,7 @@ export class Session {
       .filter((workspace) => !workspace.archivedAt)
       .map((workspace) => ({
         workspaceId: workspace.workspaceId,
+        projectId: workspace.projectId,
         cwd: workspace.cwd,
         kind: workspace.kind,
         worktreeRoot: workspace.worktreeRoot,
@@ -7445,6 +7562,9 @@ export class Session {
         mainRepoRoot: workspace.mainRepoRoot,
         worktreeManagerPluginId: workspace.worktreeManagerPluginId,
         untrustedSource: workspace.untrustedSource,
+
+        vcsWorkingCopy: workspace.vcsWorkingCopy,
+        vcsBinding: workspace.vcsBinding,
       }));
   }
 
@@ -8394,6 +8514,8 @@ export class Session {
       const transformed = await this.pluginRuntime.before("workspace.create.before", input);
       creationRequest = { ...transformed, type, requestId };
     }
+    if (creationRequest.source.kind === "working-copy")
+      return this.handleWorkspaceCreateWorkingCopy(creationRequest, workspaceId);
     return creationRequest.source.kind === "directory"
       ? this.handleWorkspaceCreateLocal(creationRequest, workspaceId)
       : this.handleWorkspaceCreateWorktree(creationRequest, workspaceId);
@@ -8507,6 +8629,66 @@ export class Session {
         { currentSelection: this.getFocusedAgentSelectionForCwd(workspace.cwd) },
       );
     }
+    return descriptor;
+  }
+
+  private async handleWorkspaceCreateWorkingCopy(
+    request: Extract<SessionInboundMessage, { type: "workspace.create.request" }>,
+    workspaceId?: string,
+  ): Promise<WorkspaceDescriptorPayload> {
+    if (request.source.kind !== "working-copy") throw new Error("Unexpected workspace source");
+    const sourceCwd = await resolveWorktreeSourceCwd(request.source, this.projectRegistry);
+    const workspace = await this.workspaceProvisioning.createWorkspaceForWorkingCopy({
+      projectId: request.source.projectId,
+      cwd: sourceCwd,
+      revision: request.source.revision,
+      providerId: request.source.providerId,
+      providerData: request.source.providerData,
+      workspaceId,
+      title: request.title?.trim() || resolveFirstAgentPromptTitle(request.firstAgentContext),
+      expectsInitialAgent: Boolean(request.firstAgentContext),
+      metadata: request.metadata,
+      ...(await this.workspaceBackgroundIntent(request.background, request.callerAgentId)),
+    });
+    const record = workspace.vcsWorkingCopy;
+    if (!record) throw new Error("Created workspace has no working copy record");
+    this.workspaceSetupRuntime.start(workspace.workspaceId, (signal) =>
+      runWorktreeSetupInBackground(
+        {
+          emitWorkspaceUpdateForWorkspaceId: (id) => this.emitWorkspaceUpdateForWorkspaceId(id),
+          cacheWorkspaceSetupSnapshot: (id, snapshot) =>
+            this.workspaceSetupObservation.cache(id, snapshot),
+          emit: (message) => this.emit(message),
+          sessionLogger: this.sessionLogger,
+          lifecycle: this.commandLifecycle,
+          terminalManager: this.terminalManager,
+          serviceProxy: this.serviceProxy,
+          scriptRuntimeStore: this.scriptRuntimeStore,
+          getDaemonTcpPort: this.getDaemonTcpPort,
+          getDaemonTcpHost: this.getDaemonTcpHost,
+          serviceProxyPublicBaseUrl: this.serviceProxyPublicBaseUrl,
+          onScriptsChanged: (id, directory) =>
+            this.workspaceScripts.emitStatusUpdate(id, directory),
+        },
+        {
+          requestCwd: sourceCwd,
+          repoRoot: sourceCwd,
+          workspaceId: workspace.workspaceId,
+          worktree: { worktreePath: record.binding.root, branchName: "" },
+          shouldBootstrap: true,
+          slug: workspace.workspaceId,
+          worktreePath: record.binding.root,
+          workspaceCwd: workspace.cwd,
+          workingCopy: record,
+        },
+        signal,
+      ),
+    );
+    const descriptor = await this.describeWorkspaceRecord(workspace);
+    await this.emitCreatedWorkspaceUpdate(
+      descriptor,
+      request.firstAgentContext ? "running" : undefined,
+    );
     return descriptor;
   }
 
@@ -8688,7 +8870,7 @@ export class Session {
           requestedCwd,
           resolvedCwd: cwd,
           projectId: project.projectId,
-          projectKind: project.kind,
+          projectKind: legacyProjectKind(project),
           projectTransition: describeRegistryTransition(
             projectsBefore.get(project.projectId) ?? null,
           ),
@@ -9167,6 +9349,13 @@ export class Session {
       return archiveByScope(
         {
           lifecycle: this.commandLifecycle,
+          vcs: this.pluginRuntime
+            ? resolveWorkspaceVcsService({
+                projects: this.projectRegistry,
+                workspaces: this.workspaceRegistry,
+                plugins: this.pluginRuntime,
+              })
+            : undefined,
           paseoHome: this.paseoHome,
           paseoWorktreesBaseRoot: this.worktreesRoot,
           worktreeManagers: this.pluginRuntime,
@@ -9224,13 +9413,13 @@ export class Session {
       }
 
       const archivedWorkspace = await this.workspaceRegistry.get(request.workspaceId);
-      const archivedAt = archivedWorkspace?.archivedAt ?? new Date().toISOString();
       this.emit({
         type: "archive_workspace_response",
         payload: {
           requestId: request.requestId,
           workspaceId: request.workspaceId,
-          archivedAt,
+          archivedAt: archivedWorkspace?.archivedAt ?? new Date().toISOString(),
+          warning: archiveDirectoryWarning(outcome.result),
           error: null,
         },
       });
@@ -10744,4 +10933,10 @@ function dedupeSlashCommands<T extends { name: string }>(commands: readonly T[])
     unique.push(command);
   }
   return unique;
+}
+function archiveDirectoryWarning(
+  result: Awaited<ReturnType<typeof archiveByScope>>,
+): string | undefined {
+  const leftover = result.directoryLeftBehind;
+  return leftover ? `Working copy retained at ${leftover.path}: ${leftover.reason}` : undefined;
 }

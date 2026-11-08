@@ -13,8 +13,11 @@ export const builtinPlugins = [
   "goose-provider",
   "grok-usage-source",
   "hermes-provider",
+
+  "git-vcs",
   "hoplite-provider",
   "kimi-usage-source",
+  "jj-vcs",
   "minimax-usage-source",
   "muse-provider",
   "opencode-go-usage-source",

@@ -1,3 +1,4 @@
+import type { WorkspaceVcsService } from "../../workspace-vcs-service.js";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 
@@ -42,16 +43,13 @@ export type WorkspaceRecoveryState =
         | "project_not_found"
         | "project_directory_missing"
         | "workspace_directory_missing"
-        | "worktree_branch_missing";
+        | "worktree_branch_missing"
+        | "vcs_unavailable";
       message: string;
     };
 
 export interface WorkspaceRecoveryService {
   inspect(workspaceId: string): Promise<WorkspaceRecoveryState>;
-  /** Restore one record without walking its descendants. Used by the hierarchy coordinator. */
-  restoreSingle(
-    workspaceId: string,
-  ): Promise<{ workspaceId: string; action: WorkspaceRecoveryAction }>;
   restore(workspaceId: string): Promise<{ workspaceId: string; action: WorkspaceRecoveryAction }>;
 }
 
@@ -71,6 +69,7 @@ type RecoveryPlan =
 type UnavailableRecoveryState = Extract<WorkspaceRecoveryState, { kind: "unavailable" }>;
 
 export function createWorkspaceRecoveryService(deps: {
+  vcs?: WorkspaceVcsService;
   paseoHome: string;
   worktreesRoot?: string;
   worktreeManagers?: Pick<
@@ -118,6 +117,29 @@ export function createWorkspaceRecoveryService(deps: {
         reason: "project_not_found",
         message: "The project for this archived workspace no longer exists.",
       };
+    }
+
+    if (workspace.vcsWorkingCopy) {
+      if (!deps.vcs)
+        return {
+          kind: "unavailable",
+          workspaceId,
+          reason: "vcs_unavailable",
+          message: "VCS recovery service is unavailable",
+        };
+      try {
+        await deps.vcs.inspectWorkingCopy(workspaceId);
+      } catch (error) {
+        return {
+          kind: "unavailable",
+          workspaceId,
+          reason: "vcs_unavailable",
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+      const present = await deps.isDirectory(workspace.cwd);
+      if (present) return createRecoveryPlan({ action: "unarchive", workspace });
+      return createRecoveryPlan({ action: "restore", workspace, sourceRepoRoot: project.rootPath });
     }
 
     if (await deps.isDirectory(workspace.cwd)) {
@@ -168,6 +190,20 @@ export function createWorkspaceRecoveryService(deps: {
       throw new Error(resolved.message);
     }
 
+    if (resolved.workspace.vcsWorkingCopy) {
+      const vcs = deps.vcs;
+      if (!vcs) throw new Error("VCS recovery service is unavailable");
+      const restored = await vcs.restoreWorkingCopy(workspaceId);
+      try {
+        await deps.unarchiveWorkspace(restored);
+        await vcs.finishWorkingCopyRestore(workspaceId);
+      } catch (error) {
+        await vcs.finishWorkingCopyRestore(workspaceId, error);
+        throw error;
+      }
+      return { workspaceId, action: resolved.kind };
+    }
+
     let workspaceToUnarchive = resolved.workspace;
     let recreated: { worktreePath: string; pluginId: string | null } | null = null;
     if (resolved.kind === "restore") {
@@ -191,24 +227,6 @@ export function createWorkspaceRecoveryService(deps: {
       });
     }
     return { workspaceId, action: resolved.kind };
-  }
-
-  async function restoreSingle(
-    workspaceId: string,
-  ): Promise<{ workspaceId: string; action: WorkspaceRecoveryAction }> {
-    const resolved = await resolveRecovery(workspaceId);
-    if (resolved.kind === "unavailable") {
-      throw new Error(resolved.message);
-    }
-    await applyRecoveryPlan(resolved);
-    return { workspaceId, action: resolved.kind };
-  }
-
-  async function applyRecoveryPlan(plan: RecoveryPlan): Promise<void> {
-    if (plan.kind === "restore") {
-      await recreateArchivedWorktree(plan.workspace, plan.sourceRepoRoot);
-    }
-    await deps.unarchiveWorkspace(plan.workspace);
   }
 
   async function recreateArchivedWorktree(
@@ -384,7 +402,7 @@ export function createWorkspaceRecoveryService(deps: {
     return { worktreePath: result.worktreePath, pluginId: null };
   }
 
-  return { inspect, restoreSingle, restore };
+  return { inspect, restore };
 }
 
 function restoreTargetFromWorktreeSource(

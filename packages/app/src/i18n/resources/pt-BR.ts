@@ -7,6 +7,7 @@ export const ptBR: TranslationResources = {
     empty: "Nenhum resultado",
     failed: "Falha na pesquisa: {{message}}",
   },
+  vcs: { ...en.vcs, diffUnavailable: "Este provedor não oferece suporte a diffs." },
   worktreeImport: {
     title: "Adicionar worktrees existentes…",
     chooseHost: "Escolha um host",
@@ -1534,6 +1535,7 @@ export const ptBR: TranslationResources = {
     title: "Novo workspace",
     create: "Criar",
     isolation: {
+      workingCopy: "Nova cópia de trabalho",
       local: "Diretório do projeto",
       worktree: "Novo worktree",
       existing: "Worktree existente",
@@ -3523,6 +3525,16 @@ export const ptBR: TranslationResources = {
       },
     },
     project: {
+      vcs: {
+        title: "Controle de versão",
+        provider: "Provedor",
+        none: "Nenhum",
+        unavailable: "{{provider}} (indisponível)",
+        loading: "Carregando…",
+        saving: "Alternando…",
+        retry: "Tentar novamente",
+        offline: "Host desconectado",
+      },
       noEditableTarget: "Este projeto não pode ser editado neste host.",
       backToProjects: "Voltar para projetos",
       edit: {

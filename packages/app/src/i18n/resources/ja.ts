@@ -7,6 +7,7 @@ export const ja: TranslationResources = {
     empty: "結果がありません",
     failed: "検索に失敗しました: {{message}}",
   },
+  vcs: { ...en.vcs, diffUnavailable: "このプロバイダーは差分表示に対応していません。" },
   worktreeImport: {
     title: "既存のワークツリーを追加…",
     chooseHost: "ホストを選択",
@@ -1521,6 +1522,7 @@ export const ja: TranslationResources = {
     title: "新しいワークスペース",
     create: "作成",
     isolation: {
+      workingCopy: "新しい作業コピー",
       local: "プロジェクトディレクトリ",
       worktree: "新しいワークツリー",
       existing: "既存のワークツリー",
@@ -3504,6 +3506,16 @@ export const ja: TranslationResources = {
       },
     },
     project: {
+      vcs: {
+        title: "バージョン管理",
+        provider: "プロバイダー",
+        none: "なし",
+        unavailable: "{{provider}}（利用不可）",
+        loading: "読み込み中…",
+        saving: "切り替え中…",
+        retry: "再試行",
+        offline: "ホストが切断されました",
+      },
       noEditableTarget: "このホストではこのプロジェクトを編集できません。",
       backToProjects: "プロジェクトに戻る",
       edit: {

@@ -1,4 +1,6 @@
 import { unarchiveWorkspaceAgents } from "./workspace-archive-service.js";
+
+import { resolveWorkspaceVcsService } from "./workspace-vcs-service.js";
 import { createRestartRecovery } from "./agent/restart-recovery/index.js";
 import { sendPromptToAgent, unarchiveAgentState } from "./agent/agent-prompt.js";
 import { createChangeRequestWatches } from "./agent/change-request-watches/index.js";
@@ -961,6 +963,9 @@ export async function createPaseoDaemon(
         unarchiveAgent: (id) => unarchiveAgentState(agentStorage, agentManager, id),
         sessionLogger: logger,
       }),
+
+    paseoHome: config.paseoHome,
+    vcsPlugins: pluginRuntime,
     lifecycle: pluginRuntime,
     serverId,
     projectRegistry,
@@ -1139,6 +1144,7 @@ export async function createPaseoDaemon(
       .filter((workspace) => !workspace.archivedAt)
       .map((workspace) => ({
         workspaceId: workspace.workspaceId,
+        projectId: workspace.projectId,
         cwd: workspace.cwd,
         kind: workspace.kind,
         worktreeRoot: workspace.worktreeRoot,
@@ -1146,6 +1152,9 @@ export async function createPaseoDaemon(
         mainRepoRoot: workspace.mainRepoRoot,
         worktreeManagerPluginId: workspace.worktreeManagerPluginId,
         untrustedSource: workspace.untrustedSource,
+
+        vcsWorkingCopy: workspace.vcsWorkingCopy,
+        vcsBinding: workspace.vcsBinding,
       }));
   };
   const markWorkspaceArchiving = (workspaceIds: Iterable<string>, archivingAt: string) =>
@@ -1190,6 +1199,12 @@ export async function createPaseoDaemon(
 
   setupAutoArchiveOnMerge({
     lifecycle: pluginRuntime,
+
+    vcs: resolveWorkspaceVcsService({
+      projects: projectRegistry,
+      workspaces: workspaceRegistry,
+      plugins: pluginRuntime,
+    }),
     paseoHome: config.paseoHome,
     paseoWorktreesBaseRoot: config.worktreesRoot,
     worktreeManagers: pluginRuntime,
@@ -1226,6 +1241,7 @@ export async function createPaseoDaemon(
         worktreesRoot: config.worktreesRoot,
         createPaseoWorktree: async (workflowInput, workflowOptions) => {
           return createRegisteredPaseoWorktree(workflowInput, {
+            vcsPlugins: pluginRuntime,
             lifecycle: pluginRuntime,
             worktreeManagers: pluginRuntime,
             github,
@@ -1291,6 +1307,12 @@ export async function createPaseoDaemon(
         paseoWorktreesBaseRoot: config.worktreesRoot,
         worktreeManagers: pluginRuntime,
         workspaceArchiveOperations,
+
+        vcs: resolveWorkspaceVcsService({
+          projects: projectRegistry,
+          workspaces: workspaceRegistry,
+          plugins: pluginRuntime,
+        }),
         github,
         workspaceGitService,
         agentManager,
@@ -1424,6 +1446,12 @@ export async function createPaseoDaemon(
         paseoWorktreesBaseRoot: config.worktreesRoot,
         worktreeManagers: pluginRuntime,
         workspaceArchiveOperations,
+
+        vcs: resolveWorkspaceVcsService({
+          projects: projectRegistry,
+          workspaces: workspaceRegistry,
+          plugins: pluginRuntime,
+        }),
         github,
         workspaceGitService,
         agentManager,

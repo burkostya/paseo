@@ -63,6 +63,11 @@
       "types": "./dist/server/process-internal/windows-command.d.ts",
       "source": "./src/server/process-internal/windows-command.ts",
       "default": "./dist/server/process-internal/windows-command.js"
+    },
+    "./server/vcs": {
+      "types": "./dist/server/vcs.d.ts",
+      "source": "./src/server/vcs.ts",
+      "default": "./dist/server/vcs.js"
     }
   },
   "publishConfig": {

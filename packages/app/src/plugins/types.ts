@@ -65,6 +65,7 @@ export interface EvaluatedPlugin {
   composerItems: PluginComposerItemContribution[];
   newWorkspaceItems: PluginNewWorkspaceItemContribution[];
   workspacePanels: EvaluatedPluginWorkspacePanelContribution[];
+  vcsContributions: import("@getpaseo/plugin/client").PluginVcsContribution<PluginText>[];
   commandCenterItems: PluginCommandCenterItemContribution[];
   clientSlashCommands: PluginClientSlashCommandContribution[];
   attachmentSources: PluginAttachmentSourceContribution[];

@@ -132,6 +132,8 @@ async function executeWorkspaceHierarchyArchive(input: {
       workspace: { serverId: input.serverId, workspaceId: input.workspaceId },
       expectedWorkspaceIds: input.expectedWorkspaceIds,
     });
+    for (const warning of result.warnings)
+      input.feedback.toast.show(warning, { variant: "warning", durationMs: null });
     if (!result.accepted) {
       input.feedback.toast.error(
         result.error ?? input.feedback.t("sidebar.workspace.toasts.archiveFailed"),
@@ -217,7 +219,11 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
         });
       } else {
         // COMPAT(workspaceArchiveUndo): hosts before v0.15.3 cannot undo; remove after 2027-05-06.
-        await archiveWorkspaceOptimistically({ client, workspace });
+        await archiveWorkspaceOptimistically({
+          client,
+          workspace,
+          onWarning: (warning) => toast.show(warning, { variant: "warning", durationMs: null }),
+        });
         purgeArchivedWorkspaceState(workspace);
       }
     } catch (error) {

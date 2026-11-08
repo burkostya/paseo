@@ -1,3 +1,4 @@
+import type { VcsWorkingCopyRecord } from "@getpaseo/protocol/vcs";
 import { promisify } from "util";
 import { constants as fsConstants, type Dirent, realpath } from "fs";
 import { copyFile, mkdir, readdir, rm, stat } from "fs/promises";
@@ -831,6 +832,21 @@ async function resolveBranchNameForWorktreePath(worktreePath: string): Promise<s
   return basename(worktreePath);
 }
 
+export async function resolveWorkingCopyRuntimeEnv(
+  record: VcsWorkingCopyRecord,
+): Promise<WorktreeRuntimeEnv> {
+  const source = record.source?.root ?? record.binding.root;
+  return {
+    PASEO_VCS_PROVIDER: record.binding.providerId,
+    PASEO_WORKING_COPY_PATH: record.binding.root,
+    PASEO_SOURCE_CHECKOUT_PATH: source,
+    PASEO_ROOT_PATH: source,
+    PASEO_WORKTREE_PATH: record.binding.root,
+    PASEO_BRANCH_NAME: "",
+    PASEO_WORKTREE_PORT: String(await getAvailablePort()),
+  };
+}
+
 export async function resolveWorktreeRuntimeEnv(options: {
   worktreePath: string;
   branchName?: string;
@@ -871,6 +887,8 @@ export async function runWorktreeTeardownCommands(options: {
   branchName?: string;
   repoRootPath?: string;
   prepareCommand?: PrepareWorktreeLifecycleCommand;
+
+  runtimeEnv?: Record<string, string>;
 }): Promise<WorktreeTeardownCommandResult[]> {
   const teardownCwd = options.teardownCwd ?? options.worktreePath;
   if ((await getOwnershipRelativePath(options.worktreePath, teardownCwd)) === null) {
@@ -881,23 +899,26 @@ export async function runWorktreeTeardownCommands(options: {
     return [];
   }
 
-  const repoRootPath =
-    options.repoRootPath ?? (await inferRepoRootPathFromWorktreePath(options.worktreePath));
-  const branchName =
-    options.branchName ?? (await resolveBranchNameForWorktreePath(options.worktreePath));
-  const worktreePort = await readPaseoWorktreeRuntimePort(options.worktreePath);
+  const runtimeEnv = options.runtimeEnv ?? (await resolveTeardownEnvironment());
+  async function resolveTeardownEnvironment(): Promise<Record<string, string>> {
+    const repoRootPath =
+      options.repoRootPath ?? (await inferRepoRootPathFromWorktreePath(options.worktreePath));
+    const branchName =
+      options.branchName ?? (await resolveBranchNameForWorktreePath(options.worktreePath));
+    const worktreePort = await readPaseoWorktreeRuntimePort(options.worktreePath);
 
-  const runtimeEnv: Record<string, string> = {
-    // Source checkout path is the original git repo root (shared across worktrees), not the
-    // worktree itself. This allows lifecycle scripts to copy or clean resources using paths
-    // from the source checkout.
-    PASEO_SOURCE_CHECKOUT_PATH: repoRootPath,
-    // Backward-compatible alias.
-    PASEO_ROOT_PATH: repoRootPath,
-    PASEO_WORKTREE_PATH: options.worktreePath,
-    PASEO_BRANCH_NAME: branchName,
-    ...(worktreePort !== null ? { PASEO_WORKTREE_PORT: String(worktreePort) } : {}),
-  };
+    return {
+      // Source checkout path is the original git repo root (shared across worktrees), not the
+      // worktree itself. This allows lifecycle scripts to copy or clean resources using paths
+      // from the source checkout.
+      PASEO_SOURCE_CHECKOUT_PATH: repoRootPath,
+      // Backward-compatible alias.
+      PASEO_ROOT_PATH: repoRootPath,
+      PASEO_WORKTREE_PATH: options.worktreePath,
+      PASEO_BRANCH_NAME: branchName,
+      ...(worktreePort !== null ? { PASEO_WORKTREE_PORT: String(worktreePort) } : {}),
+    };
+  }
 
   // One deadline covers every command. Reaching it counts as failure and keeps the worktree.
   const timeoutMs = await getWorktreeTeardownTimeoutMs(teardownCwd);

@@ -127,6 +127,13 @@ import {
   useProjectWorktrees,
   type ExistingWorktree,
 } from "./new-workspace/existing-worktrees";
+
+import { useProjectVcs } from "./new-workspace/use-project-vcs";
+import {
+  useVcsRevisionField,
+  ProjectVcsError,
+  ProjectWorkingCopyFields,
+} from "./new-workspace/form/vcs-revision-field";
 import { useNewWorkspaceForm } from "./new-workspace/form";
 import { ImportSessionButton } from "./new-workspace/import-session-button";
 import { useImportSession } from "@/hooks/use-import-session";
@@ -208,6 +215,7 @@ const PROJECT_PICK_ACTIONS: readonly KeyboardActionId[] = [
 ];
 
 interface WorkspaceIsolationState {
+  // Keep the persisted preference value; "worktree" also selects provider-managed isolation.
   isolation: "local" | "worktree";
   setIsolation: (value: "local" | "worktree") => void;
   /** What the workspace is created as. An existing worktree is a local workspace at its path. */
@@ -338,6 +346,26 @@ interface WorkspaceCreationResult {
   agent?: AgentSnapshotPayload;
 }
 
+function sourceChangeRequest(item: PickerItem | null) {
+  return item?.kind === "github-pr" ? item.item : undefined;
+}
+
+function mergeSourceAttachments(
+  attachments: readonly AgentAttachment[],
+  source: readonly AgentAttachment[],
+): AgentAttachment[] {
+  return [
+    ...new Map(
+      [...attachments, ...source].map((attachment) => [
+        attachment.type === "forge_change_request"
+          ? JSON.stringify([attachment.type, attachment.forge, attachment.url, attachment.number])
+          : JSON.stringify(attachment),
+        attachment,
+      ]),
+    ).values(),
+  ];
+}
+
 async function createMultiplicityWorkspace(input: {
   idempotencyKey: string;
   launchTarget: LaunchTarget;
@@ -347,6 +375,7 @@ async function createMultiplicityWorkspace(input: {
   project: HostProjectListItem;
   sourceDirectory: string;
   checkoutRequest: PickerCheckoutRequest | undefined;
+  workingCopySource?: Exclude<CreateWorkspaceRequestOptions["source"], { kind: "directory" }>;
   /** Names the new branch of a worktree cut from a branch. */
   branchName: string | null;
   /** Stored on the created workspace. */
@@ -372,22 +401,24 @@ async function createMultiplicityWorkspace(input: {
   });
   const request: Omit<CreateWorkspaceRequestOptions, "idempotencyKey" | "onEvent"> = {
     agent: input.agent,
-    source: isWorktree
-      ? {
-          kind: "worktree",
-          cwd: input.sourceDirectory,
-          projectId,
-          worktreeSlug: input.worktreeSlug,
-          ...input.checkoutRequest,
-          ...(input.branchName && startsNewBranch(input.checkoutRequest)
-            ? { branchName: input.branchName }
-            : {}),
-        }
-      : {
-          kind: "directory",
-          path: input.sourceDirectory,
-          projectId,
-        },
+    source:
+      input.workingCopySource ??
+      (isWorktree
+        ? {
+            kind: "worktree",
+            cwd: input.sourceDirectory,
+            projectId,
+            worktreeSlug: input.worktreeSlug,
+            ...input.checkoutRequest,
+            ...(input.branchName && startsNewBranch(input.checkoutRequest)
+              ? { branchName: input.branchName }
+              : {}),
+          }
+        : {
+            kind: "directory",
+            path: input.sourceDirectory,
+            projectId,
+          }),
     ...(firstAgentContext ? { firstAgentContext } : {}),
     ...(Object.keys(input.metadata).length > 0 ? { metadata: { ...input.metadata } } : {}),
   };
@@ -1110,7 +1141,12 @@ export function NewWorkspaceScreen({
     cwd: selectedSourceDirectory,
     enabled: supportsWorktreeList && isConnected,
   });
-  const { setup, pluginProject, canCreateWorktree, isPending } = usePluginSetup({
+  const {
+    setup,
+    pluginProject,
+    canCreateWorktree: canCreateGitWorktree,
+    isPending,
+  } = usePluginSetup({
     serverId: selectedServerId,
     project: selectedProject,
     worktrees: projectWorktrees,
@@ -1132,7 +1168,6 @@ export function NewWorkspaceScreen({
     }),
     [refActions, supportsRefActions],
   );
-  const existingWorktrees = useExistingWorktrees(projectWorktrees);
 
   const handleForgeChangeRequestDetected = useCallback(() => {
     dispatchPickerSelection({ type: "pr-detected" });
@@ -1157,10 +1192,46 @@ export function NewWorkspaceScreen({
   }, [selectedServerId, t]);
 
   const clientReady = isConnected && Boolean(client);
+  const onSourceAttachments = useCallback(
+    (attachments: readonly AgentAttachment[]) => {
+      const request = attachments.find((item) => item.type === "forge_change_request");
+      chatDraft.setAttachments(
+        syncPickerPrAttachment({
+          attachments: chatDraft.attachments,
+          item:
+            request?.type === "forge_change_request"
+              ? {
+                  kind: "github-pr",
+                  item: {
+                    ...request,
+                    kind: "change_request",
+                    state: "open",
+                    labels: [],
+                    body: request.body ?? null,
+                  },
+                }
+              : null,
+        }),
+      );
+    },
+    [chatDraft],
+  );
+  const projectVcs = useProjectVcs(
+    selectedServerId,
+    selectedProject,
+    selectedSourceDirectory,
+    pickerOpen,
+    sourceChangeRequest(selectedItem),
+    onSourceAttachments,
+  );
+  const canCreateWorktree = projectVcs.legacy
+    ? canCreateGitWorktree
+    : supportsWorkspaceMultiplicity && projectVcs.support === "supported";
+  const existingWorktrees = useExistingWorktrees(projectVcs.legacy ? projectWorktrees : []);
 
   const { status: checkoutStatus } = useCheckoutStatusQuery({
     serverId: selectedServerId,
-    cwd: selectedSourceDirectory ?? "",
+    cwd: projectVcs.checkoutCwd,
   });
 
   const {
@@ -1190,8 +1261,8 @@ export function NewWorkspaceScreen({
     clientReady,
     serverId: selectedServerId,
     sourceDirectory: selectedSourceDirectory,
-    pickerOpen,
-    showRefPicker,
+    pickerOpen: projectVcs.legacyPickerOpen,
+    showRefPicker: projectVcs.legacy && showRefPicker,
     isScreenFocused,
     debouncedSearchQuery: debouncedPickerSearchQuery,
     supportsForgeSearch,
@@ -1345,14 +1416,17 @@ export function NewWorkspaceScreen({
       }
       const connectedClient = withConnectedClient();
       const createsWorktree = !supportsWorkspaceMultiplicity || effectiveIsolation === "worktree";
-      const checkoutStatusForCreate = createsWorktree
-        ? await ensureCheckoutStatus({
-            queryClient,
-            client: connectedClient,
-            serverId: selectedServerId,
-            cwd: selectedSourceDirectory,
-          })
-        : null;
+      const workingCopySource =
+        createsWorktree && !projectVcs.legacy ? projectVcs.source() : undefined;
+      const checkoutStatusForCreate =
+        createsWorktree && projectVcs.legacy
+          ? await ensureCheckoutStatus({
+              queryClient,
+              client: connectedClient,
+              serverId: selectedServerId,
+              cwd: selectedSourceDirectory,
+            })
+          : null;
       const checkoutRequest = checkoutStatusForCreate
         ? checkoutRequestOrExplain(
             () =>
@@ -1371,12 +1445,24 @@ export function NewWorkspaceScreen({
         project: selectedProject,
         sourceDirectory: workingDirectory,
         checkoutRequest,
+        workingCopySource,
         branchName: setup.getSnapshot().branch,
         metadata: setup.getSnapshot().metadata,
         withInitialAgent: input.withInitialAgent,
         prompt: input.prompt,
-        attachments: input.attachments,
-        agent: input.agent,
+        attachments: mergeSourceAttachments(
+          input.attachments,
+          createsWorktree ? projectVcs.sourceAttachments : [],
+        ),
+        agent: input.agent
+          ? {
+              ...input.agent,
+              attachments: mergeSourceAttachments(
+                input.agent.attachments ?? [],
+                createsWorktree ? projectVcs.sourceAttachments : [],
+              ),
+            }
+          : undefined,
         onEvent: input.onEvent,
         mergeWorkspaces,
         serverId: selectedServerId,
@@ -1388,6 +1474,7 @@ export function NewWorkspaceScreen({
     [
       creationIdentity,
       creationResult,
+      projectVcs,
       effectiveIsolation,
       launchTarget,
       mergeWorkspaces,
@@ -1594,6 +1681,15 @@ export function NewWorkspaceScreen({
     pluginItems: (
       <PluginNewWorkspaceItems serverId={selectedServerId} screen={pluginScreen} setup={setup} />
     ),
+
+    vcsBase: useVcsRevisionField({
+      vcs: projectVcs,
+      visible: showRefPicker,
+      compact: isCompact,
+      disabled: isPending,
+      open: pickerOpen,
+      onOpenChange: handlePickerOpenChange,
+    }),
     project: {
       anchorRef: projectPickerAnchorRef,
       open: openProjectPicker,
@@ -1626,6 +1722,7 @@ export function NewWorkspaceScreen({
       openState: isolationPickerOpen,
       onOpenChange: handleIsolationPickerOpenChange,
       choice,
+      copyLabel: projectVcs.copyLabel,
       canCreateWorktree,
       onSelect: setIsolation,
       existingWorktrees,
@@ -1635,7 +1732,7 @@ export function NewWorkspaceScreen({
     base: {
       anchorRef: pickerAnchorRef,
       open: openPicker,
-      openState: pickerOpen,
+      openState: projectVcs.legacyPickerOpen,
       onOpenChange: handlePickerOpenChange,
       selectedSourceDirectory,
       selectedItem,
@@ -1648,12 +1745,13 @@ export function NewWorkspaceScreen({
       isBranchesLoading,
       isBranchesFetching,
       isPrsFetching,
-      showRefPicker,
       worktrees: projectWorktrees,
       actionFor: refActionFor,
       onActionChange: setup.chooseRefAction,
       canChooseAction: supportsRefActions,
       changeRequestContext,
+
+      showRefPicker: projectVcs.legacy && showRefPicker,
     },
     launch: {
       serverId: selectedServerId,
@@ -1670,6 +1768,7 @@ export function NewWorkspaceScreen({
   const composer = isTerminalLaunch ? (
     <Composer
       key="terminal"
+      repositoryRemoteUrl={projectVcs.composerRemoteUrl}
       inputMode="terminal"
       editingSession={composerEditing.terminal}
       readOnly={!terminalTakesPrompt}
@@ -1700,6 +1799,7 @@ export function NewWorkspaceScreen({
   ) : (
     <Composer
       key="chat"
+      repositoryRemoteUrl={projectVcs.composerRemoteUrl}
       editingSession={composerEditing.chat}
       agentId={draftKey}
       serverId={selectedServerId}
@@ -1740,7 +1840,14 @@ export function NewWorkspaceScreen({
         formStack={formStack}
         onImportSession={importSession.open}
       >
+        <ProjectWorkingCopyFields
+          vcs={projectVcs}
+          serverId={selectedServerId}
+          visible={effectiveIsolation === "worktree"}
+          disabled={isPending}
+        />
         {composer}
+        <ProjectVcsError vcs={projectVcs} visible={effectiveIsolation === "worktree"} />
       </NewWorkspaceLayout>
       {importSession.sheet}
     </FileDropZone>

@@ -7,6 +7,7 @@ export const ko: TranslationResources = {
     empty: "결과 없음",
     failed: "검색 실패: {{message}}",
   },
+  vcs: { ...en.vcs, diffUnavailable: "이 공급자는 diff를 지원하지 않습니다." },
   worktreeImport: {
     title: "기존 워크트리 추가…",
     chooseHost: "호스트 선택",
@@ -1513,6 +1514,7 @@ export const ko: TranslationResources = {
     title: "새 워크스페이스",
     create: "생성",
     isolation: {
+      workingCopy: "새 작업 복사본",
       local: "프로젝트 디렉터리",
       worktree: "새 워크트리",
       existing: "기존 워크트리",
@@ -3486,6 +3488,16 @@ export const ko: TranslationResources = {
       },
     },
     project: {
+      vcs: {
+        title: "버전 관리",
+        provider: "제공자",
+        none: "없음",
+        unavailable: "{{provider}} (사용 불가)",
+        loading: "불러오는 중…",
+        saving: "전환 중…",
+        retry: "다시 시도",
+        offline: "호스트 연결 끊김",
+      },
       noEditableTarget: "이 호스트에서는 이 프로젝트를 편집할 수 없습니다.",
       backToProjects: "프로젝트로 돌아가기",
       edit: {

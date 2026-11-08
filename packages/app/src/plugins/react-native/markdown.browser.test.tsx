@@ -155,6 +155,7 @@ function createInstalledPlugin(serverId: string): InstalledPlugin {
     legacySidebarItems: [],
     workspaceRowBadgeItems: [],
     filePanels: [],
+    vcsContributions: [],
     composerItems: [],
     newWorkspaceItems: [],
     workspacePanels: [],
