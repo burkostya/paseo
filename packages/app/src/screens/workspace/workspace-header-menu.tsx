@@ -1,5 +1,6 @@
 import type { WorkspaceCompactHeaderActions } from "./adaptive-workspace-chrome";
-import React, { useCallback, useMemo, type ReactElement } from "react";
+import React, { useCallback, useMemo, useState, type ReactElement } from "react";
+import { WorkspaceVcsMenu } from "@/vcs/workspace-menu";
 import { View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -91,6 +92,8 @@ const COMPACT_HEADER_BUTTON_HIT_SLOP = { top: 8, bottom: 8 } as const;
  * from the same callbacks, so the two surfaces can't drift.
  */
 export interface WorkspaceHeaderWorkspaceActions {
+  normalizedServerId: string;
+  normalizedWorkspaceId: string;
   currentBranchName: string | null;
   showWorkspaceSetup: boolean;
   importAgentDisabled: boolean;
@@ -198,8 +201,9 @@ export function WorkspaceHeaderMenuDesktop({
       [normalizedServerId, normalizedWorkspaceId],
     ),
   );
+  const [open, setOpen] = useState(false);
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger
         testID="workspace-header-menu-trigger"
         style={workspaceHeaderMenuButtonStyle}
@@ -216,7 +220,14 @@ export function WorkspaceHeaderMenuDesktop({
       >
         <WorkspaceHeaderWorkspaceActionItems
           {...workspaceActions}
+          normalizedServerId={normalizedServerId}
+          normalizedWorkspaceId={normalizedWorkspaceId}
           archivedAgentsTrigger={archivedAgents.trigger}
+        />
+        <WorkspaceVcsMenu
+          serverId={normalizedServerId}
+          workspaceId={normalizedWorkspaceId}
+          open={open}
         />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -301,6 +312,7 @@ export function WorkspaceHeaderMenuMobile({
   );
   const { t } = useTranslation();
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const triggerStyle = useIconButtonChromeStyle({ size: "large" });
   const { config } = useDaemonConfig(normalizedServerId);
   const profiles = useMemo(
@@ -348,7 +360,7 @@ export function WorkspaceHeaderMenuMobile({
   );
 
   return (
-    <DropdownMenu compactMode="sheet">
+    <DropdownMenu compactMode="sheet" open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger
         testID="workspace-header-menu-trigger"
         style={triggerStyle}
@@ -413,6 +425,13 @@ export function WorkspaceHeaderMenuMobile({
           {...workspaceActions}
           reopenClosedTabItem={reopenClosedTabItem}
           archivedAgentsTrigger={archivedAgents.trigger}
+          normalizedServerId={normalizedServerId}
+          normalizedWorkspaceId={normalizedWorkspaceId}
+        />
+        <WorkspaceVcsMenu
+          serverId={normalizedServerId}
+          workspaceId={normalizedWorkspaceId}
+          open={open}
         />
         <DropdownMenuSeparator />
         <DropdownMenuItem

@@ -7,6 +7,7 @@ export const fr: TranslationResources = {
     empty: "Aucun résultat",
     failed: "Échec de la recherche : {{message}}",
   },
+  vcs: { ...en.vcs, diffUnavailable: "Ce fournisseur ne prend pas en charge les diffs." },
   worktreeImport: {
     title: "Ajouter des worktrees existants…",
     chooseHost: "Choisissez un hôte",
@@ -1639,6 +1640,7 @@ export const fr: TranslationResources = {
     title: "Nouvel espace de travail",
     create: "Créer",
     isolation: {
+      workingCopy: "Nouvelle copie de travail",
       local: "Répertoire du projet",
       worktree: "Nouveau worktree",
       existing: "Worktree existant",
@@ -3899,6 +3901,16 @@ export const fr: TranslationResources = {
       },
     },
     project: {
+      vcs: {
+        title: "Gestion de versions",
+        provider: "Fournisseur",
+        none: "Aucun",
+        unavailable: "{{provider}} (indisponible)",
+        loading: "Chargement…",
+        saving: "Changement…",
+        retry: "Réessayer",
+        offline: "Hôte déconnecté",
+      },
       noEditableTarget: "Ce projet n’est pas modifiable sur cet hôte.",
       backToProjects: "Retour aux projets",
       edit: {

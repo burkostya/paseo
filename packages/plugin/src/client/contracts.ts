@@ -397,6 +397,9 @@ export interface PluginClientContext extends PluginCommandCapabilities, PluginCl
   addComposerItem(contribution: PluginComposerItemContribution): PluginCleanup;
   addNewWorkspaceItem(contribution: PluginNewWorkspaceItemContribution): PluginCleanup;
   addTheme(contribution: PluginThemeContribution<PluginText>): PluginCleanup;
+  addVcsContribution(
+    contribution: import("./vcs.js").PluginVcsContribution<PluginText>,
+  ): PluginCleanup;
   addFilePanel(contribution: PluginFilePanelContribution<PluginText>): PluginCleanup;
   addChatFooterItem(contribution: PluginChatFooterItemContribution): PluginCleanup;
   addTimelineTransformer<ItemType extends AgentTimelineItem["type"]>(

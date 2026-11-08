@@ -68,6 +68,7 @@ function installation(invoked: string[]): InstalledPlugin {
     workspacePanels: [],
     actions: [],
     keybindings: [],
+    vcsContributions: [],
     commandCenterItems: [],
     clientSlashCommands: [],
     attachmentSources: [],

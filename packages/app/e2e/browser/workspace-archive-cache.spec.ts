@@ -33,6 +33,9 @@ test.describe("Workspace archive cache coherence", () => {
       await expect(page.getByTestId("workspace-archived-name")).toBeVisible({
         timeout: 30_000,
       });
+      await expect(page.getByTestId("workspace-recovery-action")).toHaveText("Unarchive", {
+        timeout: 30_000,
+      });
     } finally {
       await workspace.cleanup();
     }

@@ -64,6 +64,7 @@ function installation(
     workspacePanels: [],
     actions: [],
     keybindings: [],
+    vcsContributions: [],
     commandCenterItems: [],
     clientSlashCommands: [],
     attachmentSources: [],

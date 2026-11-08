@@ -130,7 +130,7 @@ export interface WorkspaceArchiveClient {
     workspaceId: string,
     requestId?: string,
     options?: { force?: boolean },
-  ) => Promise<{ error: string | null; canceled?: boolean }>;
+  ) => Promise<{ error: string | null; canceled?: boolean; warning?: string }>;
 }
 
 interface WorkspaceArchiveUndoClient {
@@ -159,6 +159,7 @@ export interface WorkspaceArchiveHierarchyClient extends WorkspaceArchiveClient 
       workspaceId: string;
       status: "succeeded" | "unchanged" | "failed";
       error: string | null;
+      warning?: string;
     }>;
   }>;
   inspectWorkspaceSubtree: (
@@ -275,6 +276,7 @@ async function archiveWorkspaceOrThrow(input: {
   client: WorkspaceArchiveClient;
   workspaceId: string;
   force?: boolean;
+  onWarning?: (warning: string) => void;
 }): Promise<WorkspaceArchiveOutcome> {
   const payload = input.force
     ? await input.client.archiveWorkspace(input.workspaceId, undefined, { force: true })
@@ -285,6 +287,7 @@ async function archiveWorkspaceOrThrow(input: {
   if (payload.error) {
     throw new Error(payload.error);
   }
+  if (payload.warning) input.onWarning?.(payload.warning);
   return "archived";
 }
 
@@ -296,6 +299,7 @@ export function beginOptimisticWorkspaceArchive(input: {
   client: WorkspaceArchiveClient;
   workspace: WorkspaceArchiveTarget;
   force?: boolean;
+  onWarning?: (warning: string) => void;
 }): OptimisticWorkspaceArchive {
   const snapshot = hideWorkspaceOptimistically(input.workspace);
   const done = (async () => {
@@ -304,6 +308,7 @@ export function beginOptimisticWorkspaceArchive(input: {
         client: input.client,
         workspaceId: input.workspace.workspaceId,
         force: input.force,
+        onWarning: input.onWarning,
       });
       if (outcome === "canceled") {
         restoreOptimisticallyHiddenWorkspace({ serverId: input.workspace.serverId, snapshot });
@@ -323,6 +328,7 @@ export async function archiveWorkspaceOptimistically(input: {
   client: WorkspaceArchiveClient;
   workspace: WorkspaceArchiveTarget;
   force?: boolean;
+  onWarning?: (warning: string) => void;
 }): Promise<WorkspaceArchiveOutcome> {
   return beginOptimisticWorkspaceArchive(input).done;
 }
@@ -372,6 +378,7 @@ export async function archiveWorkspaceSubtreeOptimistically(input: {
   accepted: boolean;
   error: string | null;
   failedWorkspaceIds: string[];
+  warnings: string[];
 }> {
   const expectedWorkspaceIds = Array.from(
     new Set([input.workspace.workspaceId, ...input.expectedWorkspaceIds]),
@@ -401,6 +408,7 @@ export async function archiveWorkspaceSubtreeOptimistically(input: {
         accepted: false,
         error: payload.error,
         failedWorkspaceIds: expectedWorkspaceIds,
+        warnings: [],
       };
     }
 
@@ -421,6 +429,7 @@ export async function archiveWorkspaceSubtreeOptimistically(input: {
       accepted: true,
       error: payload.error,
       failedWorkspaceIds,
+      warnings: payload.results.flatMap((entry) => (entry.warning ? [entry.warning] : [])),
     };
   } catch (error) {
     restore(expectedWorkspaceIds);

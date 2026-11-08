@@ -35,6 +35,7 @@ function installation(): InstalledPlugin {
     workspacePanels: [],
     actions: [],
     keybindings: [],
+    vcsContributions: [],
     commandCenterItems: [],
     clientSlashCommands: [],
     attachmentSources: [],

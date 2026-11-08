@@ -112,6 +112,7 @@ export interface EvaluatedPlugin {
   workspacePanels: EvaluatedPluginWorkspacePanelContribution[];
   actions: PluginActionEntry[];
   keybindings: PluginKeybindingEntry[];
+  vcsContributions: import("@getpaseo/plugin/client").PluginVcsContribution<PluginText>[];
   commandCenterItems: PluginCommandCenterItemContribution[];
   clientSlashCommands: PluginClientSlashCommandContribution[];
   attachmentSources: PluginAttachmentSourceContribution[];

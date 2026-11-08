@@ -170,3 +170,19 @@ export function useFetchInfiniteQuery<TPage, TQueryKey extends QueryKey, TPagePa
     staleTime: staleTimeMs,
   });
 }
+
+export function useInfiniteFetchQuery<T, Page, Key extends QueryKey = QueryKey>(
+  input: Omit<UseInfiniteQueryOptions<T, Error, InfiniteData<T, Page>, Key, Page>, "staleTime"> & {
+    staleTimeMs: number;
+  },
+) {
+  const { staleTimeMs, ...options } = input;
+  if (!Number.isFinite(staleTimeMs))
+    throw new Error("Fetch queries must declare a finite staleTimeMs.");
+  return useInfiniteQuery({
+    ...options,
+    staleTime: staleTimeMs,
+    refetchOnMount: options.refetchOnMount ?? "always",
+    meta: { ...options.meta, serverDataPolicy: { class: "fetch", dataShape: "value" } },
+  });
+}

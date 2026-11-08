@@ -79,7 +79,7 @@ complete`), keyed off the opened snapshot's serverId. Waiting for data is a
   `size="sm"` for tight chrome (toolbars, nested settings rows), and never pick
   a control size from `useIsCompactFormFactor()` (see `docs/design.md` §4).
 - Availability hierarchy: a field whose capability doesn't apply is **hidden**
-  (isolation on a non-git project — same gating as New Workspace), not rendered
+  (isolation when the VCS provider has no working-copy capability), not rendered
   disabled with an explanation. Disabled-with-a-reason `hint` is only for
   transient states the user can resolve.
 - Copy is opt-in and rare. No hint/subtext unless the maintainer approved the

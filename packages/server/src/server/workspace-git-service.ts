@@ -271,6 +271,7 @@ export interface WorkspaceGitService {
     options?: WorkspaceGitSnapshotOptions,
   ): Promise<WorkspaceGitRuntimeSnapshot>;
   resolveForge(cwd: string): Promise<ForgeResolution | null>;
+  resolveForgeRepository?(remoteUrl: string): Promise<ForgeResolution | null>;
   getCheckoutDiff(
     cwd: string,
     options: CheckoutDiffCompare,
@@ -965,6 +966,10 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
         createService: (forge) => this.deps.forgeOverrides?.[forge] ?? createForgeService(forge),
         resolveSshHostname: this.deps.resolveSshHostname,
       });
+  }
+
+  resolveForgeRepository(remoteUrl: string): Promise<ForgeResolution | null> {
+    return this.forgeResolver.resolveRepository(remoteUrl);
   }
 
   resolveForge(cwd: string): Promise<ForgeResolution | null> {

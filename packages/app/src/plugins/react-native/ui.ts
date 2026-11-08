@@ -35,3 +35,6 @@ export { StreamedText } from "./streamed-text";
 
 export { Markdown } from "./markdown";
 export { AgentChat } from "./agent-chat";
+
+export { Field, FormTextInput, SelectField, Button } from "./forms";
+export { Form, FormActions } from "@/vcs/form";

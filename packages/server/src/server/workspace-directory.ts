@@ -35,6 +35,7 @@ import {
 import {
   checkoutLiteFromGitSnapshot,
   deriveWorkspaceDisplayName,
+  legacyProjectKind,
 } from "./workspace-registry-model.js";
 import { projectLegacyComparison } from "./git-comparison/snapshot.js";
 import {
@@ -940,6 +941,7 @@ export class WorkspaceDirectory {
       )
       .map((project) => ({
         projectId: project.projectId,
+        vcsProviderId: project.vcsProviderId,
         projectKey: project.projectKey ?? undefined,
         projectDisplayName: resolveProjectDisplayName(project),
         projectCustomName: project.customName ?? null,
@@ -947,7 +949,7 @@ export class WorkspaceDirectory {
         diffComparisonV2: project.diffComparisonV2,
         projectCustomIconRevision: project.customIconRevision ?? null,
         projectRootPath: project.rootPath,
-        projectKind: project.kind,
+        projectKind: legacyProjectKind(project),
       }));
   }
 

@@ -166,6 +166,7 @@ export type TeaCommandRunner = (
 ) => Promise<TeaCommandResult>;
 
 export interface CreateGiteaServiceOptions {
+  repositoryUrl?: string;
   runner?: TeaCommandRunner;
   resolveTeaPath?: () => Promise<string | null>;
   resolveRemoteUrl?: (cwd: string) => Promise<string | null>;
@@ -1246,7 +1247,9 @@ function throwFirstNonTeaAuthSearchRejection(results: PromiseSettledResult<unkno
 export function createGiteaService(options: CreateGiteaServiceOptions = {}): ForgeService {
   const runner = options.runner ?? runTeaCommand;
   const resolveTea = createCachedCliPathResolver(options.resolveTeaPath ?? resolveTeaPath);
-  const resolveRemoteUrl = options.resolveRemoteUrl ?? defaultResolveRemoteUrl;
+  const resolveRemoteUrl = options.repositoryUrl
+    ? async () => options.repositoryUrl!
+    : (options.resolveRemoteUrl ?? defaultResolveRemoteUrl);
   const resolveCurrentBranch = options.resolveCurrentBranch ?? defaultResolveCurrentBranch;
   const now = options.now ?? Date.now;
   const statusPausedUntilByHost = new Map<string, number>();
@@ -1257,12 +1260,33 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
     args: string[],
     runOptions: TeaCommandRunnerOptions,
   ): Promise<TeaCommandResult> {
-    try {
-      return await runWithResolvedCliPath({
+    const runTea = (args: string[]) =>
+      runWithResolvedCliPath({
         resolvePath: resolveTea,
         createMissingError: () => new TeaCliMissingError(),
-        run: (teaPath) => runner(args, { ...runOptions, executablePath: teaPath }),
+        run: (executablePath) => runner(args, { ...runOptions, executablePath }),
       });
+    try {
+      let scopedArgs = args;
+      if (options.repositoryUrl && args[0] !== "login") {
+        const host = parseGiteaHostFromRemoteUrl(options.repositoryUrl);
+        const logins = await runTea(["login", "list", "-o", "json"]);
+        const login = host ? findTeaLoginNameForHost(logins.stdout, host) : null;
+        if (!login)
+          throw new TeaAuthenticationError({
+            stderr: "No login configured for the publication host",
+          });
+        const flagsAt = ["list", "create", "merge"].includes(args[1] ?? "") ? 2 : 1;
+        scopedArgs = [
+          ...args.slice(0, flagsAt),
+          "--repo",
+          options.repositoryUrl,
+          "--login",
+          login,
+          ...args.slice(flagsAt),
+        ];
+      }
+      return await runTea(scopedArgs);
     } catch (error) {
       throw teaCliRunner.normalizeError(error, { args: redactTeaArgs(args), cwd: runOptions.cwd });
     }

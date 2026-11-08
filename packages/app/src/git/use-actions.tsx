@@ -1,3 +1,4 @@
+import { useGitVcsActionAdapter } from "@/vcs/legacy-git-actions";
 import { useState, useCallback, useEffect, useMemo, type ReactElement } from "react";
 import Info from "lucide-react-native/icons/info";
 import { withUnistyles } from "react-native-unistyles";
@@ -864,8 +865,9 @@ export function useGitActions({
     [gitActionsInput, baseRefLabel, hasPullRequest, forge, t],
   );
 
+  const adaptedActions = useGitVcsActionAdapter(serverId, cwd, gitActions);
   return {
-    gitActions,
+    gitActions: adaptedActions,
     branchLabel,
     isGit,
     archiveWorkspace: availableArchive(archiveController, handleArchiveWorkspace),

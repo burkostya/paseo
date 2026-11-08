@@ -29,6 +29,8 @@ function installed(): InstalledPlugin {
     composerItems: [],
     composerPillItems: [],
     newWorkspaceItems: [],
+
+    vcsContributions: [],
     workspacePanels: [
       {
         id: "details",

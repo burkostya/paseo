@@ -134,6 +134,9 @@ export const DEFAULT_CLIENT_CAPABILITIES = {
   [CLIENT_CAPS.vcsProviders]: true,
   [CLIENT_CAPS.workspaceHierarchyPlacement]: true,
   [CLIENT_CAPS.agentActiveTurnBehaviors]: true,
+
+  [CLIENT_CAPS.vcsObservation]: true,
+  [CLIENT_CAPS.vcsPublication]: true,
   [CLIENT_CAPS.terminalChunkedReplay]: true,
   [CLIENT_CAPS.binaryChunkingV1]: true,
   [CLIENT_CAPS.helloRejection]: true,

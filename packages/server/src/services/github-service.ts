@@ -1080,6 +1080,7 @@ export class GitHubEnterpriseHostProbeError extends Error {
 }
 
 interface CreateGitHubServiceOptions {
+  repositoryUrl?: string;
   ttlMs?: number;
   runner?: GitHubCommandRunner;
   resolveGhPath?: () => Promise<string | null>;
@@ -1153,14 +1154,26 @@ interface ResolvedPullRequestCandidate {
 }
 
 export function createGitHubService(options: CreateGitHubServiceOptions = {}): GitHubService {
+  const publicationRepository = options.repositoryUrl
+    ? parseGitRemoteLocation(options.repositoryUrl)
+    : null;
+  if (options.repositoryUrl && !publicationRepository)
+    throw new Error("Invalid GitHub repository URL");
   const ttlMs = options.ttlMs ?? DEFAULT_GITHUB_CACHE_TTL_MS;
   const deps: GitHubServiceDependencies = {
     runner: options.runner ?? runGhCommand,
     resolveGhPath: createCachedCliPathResolver(options.resolveGhPath ?? resolveGhPath),
     now: options.now ?? Date.now,
-    resolveRepoHost: options.resolveRepoHost ?? resolveGitHubEnterpriseHost,
-    resolveRepoSlug: options.resolveRepoSlug ?? resolveGitHubSlugFromOrigin,
-    resolveOriginRepository: options.resolveOriginRepository ?? resolveOriginRepositoryPath,
+    resolveRepoHost: publicationRepository
+      ? async () =>
+          `${publicationRepository.host}${publicationRepository.port ? `:${publicationRepository.port}` : ""}`
+      : (options.resolveRepoHost ?? resolveGitHubEnterpriseHost),
+    resolveOriginRepository: publicationRepository
+      ? async () => publicationRepository.path
+      : (options.resolveOriginRepository ?? resolveOriginRepositoryPath),
+    resolveRepoSlug: publicationRepository
+      ? async () => publicationRepository.path
+      : (options.resolveRepoSlug ?? resolveGitHubSlugFromOrigin),
   };
   // A resolved enterprise host is cached permanently; a null resolution (no
   // host, or the auth probe said no) expires so `gh auth login --hostname`
@@ -1398,9 +1411,17 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
     // which silently queries the wrong server on GitHub Enterprise. GH_HOST is
     // safe even for auto-routing subcommands because it matches the repo's host.
     const host = explicitHost ?? (await resolveRepoHostCached(runOptions.cwd));
-    const baseOptions: GitHubCommandRunnerOptions = host
-      ? { ...runOptions, envOverlay: { ...runOptions.envOverlay, GH_HOST: host } }
-      : runOptions;
+    const baseOptions =
+      host || options.repositoryUrl
+        ? {
+            ...runOptions,
+            envOverlay: {
+              ...runOptions.envOverlay,
+              ...(host ? { GH_HOST: host } : {}),
+              ...(options.repositoryUrl ? { GH_REPO: options.repositoryUrl } : {}),
+            },
+          }
+        : runOptions;
     try {
       const result = await runWithResolvedCliPath({
         resolvePath: deps.resolveGhPath,
@@ -2976,12 +2997,13 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
         args,
         { cwd: input.cwd },
         z.object({
-          html_url: z.string(),
+          url: z.string(),
+          html_url: z.string().optional(),
           number: z.number(),
         }),
         "{}",
       );
-      return { url: parsed.html_url, number: parsed.number };
+      return { url: parsed.html_url ?? parsed.url, number: parsed.number };
     },
 
     async mergePullRequest(input) {
