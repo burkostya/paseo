@@ -486,6 +486,8 @@ export interface PaseoAgentHandle {
    */
   reload(options?: { requestId?: string }): Promise<PaseoAgentRefetchResult | null>;
   send(text: string, options?: PaseoAgentSendOptions): Promise<void>;
+  /** Interrupts the agent's active turn. */
+  cancel(): Promise<void>;
   respondToPermission(options: PaseoAgentRespondToPermissionOptions): Promise<void>;
   /**
    * Changes the agent's own options: top-level keys replace, `null` removes the key so the
@@ -1246,6 +1248,7 @@ function createAgentHandleFactory(
         const metadata = await daemonClient.setAgentMetadata(id, patch);
         if (current) current = { ...current, metadata };
       },
+      cancel: () => daemonClient.cancelAgent(id),
       respondToPermission: async ({ requestId, response }) => {
         await daemonClient.respondToPermission(id, requestId, response);
       },
