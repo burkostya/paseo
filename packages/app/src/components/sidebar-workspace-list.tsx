@@ -2058,10 +2058,6 @@ function ProjectBlock({
     ),
     [project.viewKey, t],
   );
-  const toggleWorkspacesExpanded = useCallback(
-    () => onToggleWorkspacesExpanded(project.viewKey),
-    [project.viewKey, onToggleWorkspacesExpanded],
-  );
   const rowModel = useMemo(
     () =>
       buildSidebarProjectRowModel({
@@ -2743,7 +2739,6 @@ function ProjectModeList({
 
   const selectionEnabled = useSidebarWorkspaceHighlightEnabled(pathname);
   const activeWorkspaceSelection = useSidebarSelectedWorkspace();
-  );
   const previousActiveSelectionKeyRef = useRef<string>("");
   const activeSelectionKey =
     selectionEnabled && activeWorkspaceSelection

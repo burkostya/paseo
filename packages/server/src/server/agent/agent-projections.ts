@@ -297,6 +297,7 @@ function visibleStoredActivity(
   };
 }
 
+// oxlint-disable-next-line complexity
 export function buildStoredAgentPayload(
   record: StoredAgentRecord,
   validProviders: Iterable<AgentProvider>,

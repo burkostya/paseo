@@ -71,6 +71,12 @@ export class CheckoutDiffManager {
     listener: (snapshot: CheckoutDiffSnapshotPayload) => void,
   ): Promise<CheckoutDiffSubscription> {
     const cwd = expandTilde(params.cwd);
+    // COMPAT(checkoutDiffIncludeWorkingTree): fork clients before v0.18.2 use this legacy flag.
+    // Remove after 2027-11-30 once fork v0.15.2 clients are unsupported.
+    const compare: CheckoutDiffCompareInput =
+      params.compare.mode === "base" && params.compare.includeWorkingTree
+        ? { ...params.compare, mode: "all", includeWorkingTree: undefined }
+        : params.compare;
     let resolveInitial!: (snapshot: CheckoutDiffSnapshotPayload) => void;
     const initial = new Promise<CheckoutDiffSnapshotPayload>((resolve) => {
       resolveInitial = resolve;
@@ -130,7 +136,7 @@ export class CheckoutDiffManager {
       }
     };
     try {
-      const baseRef = await resolveCheckoutDiffBase(cwd, params.compare, {
+      const baseRef = await resolveCheckoutDiffBase(cwd, compare, {
         paseoHome: this.paseoHome,
       });
       if (!baseRef) return { initial: { cwd, files: [], error: null }, unsubscribe() {} };
@@ -139,13 +145,10 @@ export class CheckoutDiffManager {
           cwd,
           base: { kind: "rev", rev: baseRef },
           checkoutBase:
-            params.compare.mode === "uncommitted"
-              ? undefined
-              : { compare: params.compare, paseoHome: this.paseoHome },
-          head:
-            params.compare.mode === "base" ? { kind: "rev", rev: "HEAD" } : { kind: "worktree" },
-          mergeBase: params.compare.mode !== "uncommitted",
-          ignoreWhitespace: params.compare.ignoreWhitespace,
+            compare.mode === "uncommitted" ? undefined : { compare, paseoHome: this.paseoHome },
+          head: compare.mode === "base" ? { kind: "rev", rev: "HEAD" } : { kind: "worktree" },
+          mergeBase: compare.mode !== "uncommitted",
+          ignoreWhitespace: compare.ignoreWhitespace,
         },
         receive,
       );

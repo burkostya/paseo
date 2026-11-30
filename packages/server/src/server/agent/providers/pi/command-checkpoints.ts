@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { AgentSession, AgentStreamEvent } from "../../agent-sdk-types.js";
 
+export const PASEO_PI_CHECKPOINT_ENTRY_TYPE = "paseo_command_checkpoint";
+export const PASEO_PI_NATIVE_COMMAND_ENTRY_TYPE = "paseo_command_native_prompt";
+export const PASEO_PI_DISCARDED_CHECKPOINT_ENTRY_TYPE = "paseo_command_discarded";
+export const PASEO_PI_REWIND_ENTRY_TYPE = "paseo_rewind";
+
 export const PiCommandCheckpointSchema = z.object({
   id: z.string().min(1),
   parentId: z.string().nullable(),
@@ -10,10 +15,7 @@ export const PiCommandCheckpointSchema = z.object({
 });
 
 export type PiCommandCheckpoint = z.infer<typeof PiCommandCheckpointSchema>;
-export const PiContextCommandCheckpointSchema = PiCommandCheckpointSchema.extend({
-  messageIndex: z.number().int().nonnegative(),
-});
-export type PiContextCommandCheckpoint = z.infer<typeof PiContextCommandCheckpointSchema>;
+export type PiContextCommandCheckpoint = PiCommandCheckpoint & { messageIndex: number };
 
 export type PiCheckpointCommand =
   | { operation: "create"; text: string; clientMessageId?: string; trackPrompt: boolean }
@@ -37,7 +39,6 @@ export const PiBranchNodeSchema = z.object({
 export type PiBranchNode = z.infer<typeof PiBranchNodeSchema>;
 export const PiCheckpointCaptureSchema = z.object({
   treeCheckpoints: PiCommandCheckpointSchema.array().default([]),
-  contextCheckpoints: PiContextCommandCheckpointSchema.array().default([]),
   branchNodes: PiBranchNodeSchema.array().default([]),
 });
 export type ResolvePiRewindTargetInput = Parameters<

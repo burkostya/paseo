@@ -42,6 +42,7 @@ describe("materializeAgentProfile", () => {
     expect(
       materializeAgentProfile(profile({ model: "   ", modeId: "", systemPrompt: "   " })),
     ).toEqual({
+      agentProfileId: "ui-work",
       provider: "claude",
       modelId: "",
       modeId: "",

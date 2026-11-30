@@ -1602,8 +1602,9 @@ export class VoiceAssistantWebSocketServer {
     sockets: Iterable<WebSocketLike>,
     message: WSOutboundMessage,
     reportRejection = false,
+    wireMessage = message,
   ): void {
-    const prepared = this.prepareJsonDelivery(sockets, message, reportRejection);
+    const prepared = this.prepareJsonDelivery(sockets, message, reportRejection, wireMessage);
     if (!prepared) return;
     for (const ws of prepared.sockets) {
       this.sendFrameToClient(ws, prepared.payload, prepared.bytes, () => {
@@ -1616,6 +1617,7 @@ export class VoiceAssistantWebSocketServer {
     sockets: Iterable<WebSocketLike>,
     message: WSOutboundMessage,
     reportRejection: boolean,
+    wireMessage: WSOutboundMessage,
   ): { sockets: WebSocketLike[]; payload: string; bytes: number } | null {
     const writableSockets = [...sockets].filter((ws) => {
       if (
@@ -1643,7 +1645,7 @@ export class VoiceAssistantWebSocketServer {
 
     let payload: string;
     try {
-      payload = JSON.stringify(message);
+      payload = JSON.stringify(wireMessage);
     } catch (err) {
       this.logger.warn({ err }, "ws_serialize_failed");
       return null;
@@ -1733,8 +1735,9 @@ export class VoiceAssistantWebSocketServer {
   private async sendMessageToClientAndWait(
     ws: WebSocketLike,
     message: WSOutboundMessage,
+    wireMessage = message,
   ): Promise<void> {
-    const prepared = this.prepareJsonDelivery([ws], message, true);
+    const prepared = this.prepareJsonDelivery([ws], message, true, wireMessage);
     if (!prepared) throw new Error("Source message delivery unavailable");
     try {
       await this.sendSocketFrame(ws, prepared.payload, prepared.bytes, true);
@@ -2013,8 +2016,9 @@ export class VoiceAssistantWebSocketServer {
           sockets.push(socket);
           destinations.set(outbound, sockets);
         }
+        const message = wrapSessionMessage(msg);
         for (const [outbound, sockets] of destinations) {
-          this.sendMessageToSockets(sockets, wrapSessionMessage(outbound));
+          this.sendMessageToSockets(sockets, message, false, wrapSessionMessage(outbound));
         }
       },
       onMessageToSource: async (source, msg) => {
@@ -2023,7 +2027,12 @@ export class VoiceAssistantWebSocketServer {
         }
         const socket = source as WebSocketLike;
         const outbound = this.workspaceMessageForClient(connection.session, msg, socket);
-        await this.sendMessageToClientAndWait(socket, wrapSessionMessage(outbound));
+        // Delivery permissions are keyed to the session's original message.
+        await this.sendMessageToClientAndWait(
+          socket,
+          wrapSessionMessage(msg),
+          wrapSessionMessage(outbound),
+        );
       },
       onBinaryMessage: (frame) => {
         if (!connection) {

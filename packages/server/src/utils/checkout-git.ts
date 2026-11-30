@@ -3836,8 +3836,10 @@ async function resolveCheckoutDiffRefs(
   }
   const bestBaseRef = await resolveCheckoutDiffBase(cwd, compare, context);
   if (!bestBaseRef) return null;
+  const mergeBase = await tryResolveMergeBase(cwd, bestBaseRef);
+  if (!mergeBase) throw new Error(`No merge base with ${bestBaseRef}`);
   return {
-    baseRef: (await tryResolveMergeBase(cwd, bestBaseRef)) ?? bestBaseRef,
+    baseRef: mergeBase,
     targetRef: compare.mode === "base" ? "HEAD" : undefined,
     includeUntracked: compare.mode === "all",
   };
@@ -3849,16 +3851,11 @@ export async function resolveCheckoutDiffBase(
   context?: CheckoutContext,
 ): Promise<string | null> {
   if (compare.mode === "uncommitted") return "HEAD";
-  const resolution = await resolveBaseRefForCwd(cwd, context);
-  const baseRef = resolveOperationBaseRef({
-    storedBaseRef: resolution.storedBaseRef,
-    resolvedBaseRef: resolution.resolvedBaseRef,
-    requestedBaseRef: compare.baseRef,
-  });
+  const baseRef = compare.baseRef ?? (await getResolvedBaseRefForCwd(cwd, context));
   if (!baseRef) {
     return null;
   }
-  return resolveBestComparisonBaseRef(cwd, exactComparisonBaseRef(resolution, baseRef));
+  return resolveBestComparisonBaseRef(cwd, baseRef, context);
 }
 
 export interface ComparisonBaseResolution {

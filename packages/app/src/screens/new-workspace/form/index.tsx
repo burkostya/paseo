@@ -391,6 +391,7 @@ function useRefPicker(base: NewWorkspaceFormProps["base"], isPending: boolean) {
  * that does not apply to the selected project is left out. Host always shows, even with one host, so
  * its Add host action keeps multi-host discoverable.
  */
+// oxlint-disable-next-line complexity
 export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement {
   const { t } = useTranslation();
   const {

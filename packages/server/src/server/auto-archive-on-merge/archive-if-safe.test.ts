@@ -116,10 +116,11 @@ function createHarness(overrides?: {
   };
   const archiveByScope = vi.fn(
     overrides?.archiveByScope ??
-      (async () =>
+      (async (_dependencies, request) =>
         ({
           archivedAgentIds: [],
-          archivedWorkspaceIds: [],
+          archivedWorkspaceIds:
+            request.scope.kind === "workspace" ? [request.scope.workspaceId] : [],
           removedDirectory: false,
         }) satisfies ArchiveResult),
   ) as unknown as ArchiveIfSafeDependencies["archiveByScope"];

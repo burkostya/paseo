@@ -163,8 +163,6 @@ export class FakePiSession implements PiRuntimeSession {
   treeUserEntries: FakePiUserEntry[] = [];
   // Native user entries paired with the complete active-branch history.
   historyUserEntries: FakePiUserEntry[] = [];
-  // The user entries on the current branch that getMessages() replays.
-  contextUserEntries: FakePiUserEntry[] = [];
   treeCheckpoints: PiCommandCheckpoint[] = [];
   contextCheckpoints: PiContextCommandCheckpoint[] = [];
   branchNodes: PiBranchNode[] = [];
@@ -341,7 +339,11 @@ export class FakePiSession implements PiRuntimeSession {
 
   async getHistory() {
     if (this.getHistoryError) throw this.getHistoryError;
-    return { messages: this.messages, userEntries: this.historyUserEntries };
+    return {
+      messages: this.messages,
+      userEntries: this.historyUserEntries,
+      commandCheckpoints: this.contextCheckpoints,
+    };
   }
 
   async getAvailableModels(_timeoutMs?: number | null): Promise<PiModel[]> {
@@ -596,9 +598,7 @@ export class FakePiSession implements PiRuntimeSession {
         reason,
         requestId,
         treeEntries: this.treeUserEntries,
-        contextEntries: this.contextUserEntries,
         treeCheckpoints: this.treeCheckpoints,
-        contextCheckpoints: this.contextCheckpoints,
         branchNodes: this.branchNodes,
       })}`,
     });

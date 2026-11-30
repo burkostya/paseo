@@ -35,6 +35,7 @@ export function useAgentDescriptor(
 ): PanelDescriptor {
   useTranslation();
   const descriptorState = useSessionStore(
+    // oxlint-disable-next-line complexity
     useShallow((state) => {
       const session = state.sessions[context.serverId];
       const agent = findAgent(session, target.agentId);

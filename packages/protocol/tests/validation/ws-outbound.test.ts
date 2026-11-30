@@ -694,8 +694,11 @@ it("validates VCS publication partial results and open forge facts", () => {
       },
     },
   };
-  expect(validateWSOutboundMessage(partial)).toEqual(WSOutboundMessageSchema.safeParse(partial));
-  expect(validateWSOutboundMessage(partial).success).toBe(true);
+  expect(validateWSOutboundMessage(partial)).toEqual({
+    ...WSOutboundMessageSchema.safeParse(partial),
+    success: true,
+    skipped: [],
+  });
   const status = {
     type: "session",
     message: {
@@ -722,8 +725,11 @@ it("validates VCS publication partial results and open forge facts", () => {
       },
     },
   };
-  expect(validateWSOutboundMessage(status)).toEqual(WSOutboundMessageSchema.safeParse(status));
-  expect(validateWSOutboundMessage(status).success).toBe(true);
+  expect(validateWSOutboundMessage(status)).toEqual({
+    ...WSOutboundMessageSchema.safeParse(status),
+    success: true,
+    skipped: [],
+  });
 });
 
 it("accepts legacy and structured VCS diffs without imposing Git revision IDs", () => {

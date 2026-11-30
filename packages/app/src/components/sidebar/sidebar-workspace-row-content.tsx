@@ -166,6 +166,7 @@ export type SidebarWorkspaceRowSubject = Pick<
   | "prHint"
 >;
 
+// oxlint-disable-next-line complexity
 export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowContent({
   workspace,
   hostBadge,

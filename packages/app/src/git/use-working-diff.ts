@@ -7,7 +7,7 @@ import {
   useReviewFeedback,
 } from "@/review";
 import { useSessionStore } from "@/stores/session-store";
-import { diffEntryHeaders } from "./diff-snapshot";
+import { checkoutDiffComparisonError, diffEntryHeaders } from "./diff-snapshot";
 import { useCheckoutDiffQuery } from "@/git/use-diff-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { useWorkingDiffComparison } from "@/git/working-diff-comparison";
@@ -243,7 +243,11 @@ export function useWorkingDiff({
     selectAll,
     files,
     treeFiles,
-    diffPayloadError,
+    diffPayloadError:
+      diffPayloadError ??
+      (comparisonError
+        ? checkoutDiffComparisonError({ mode: diffMode, baseRef: reviewBaseRef })
+        : null),
     diffTooLarge,
     isDiffLoading: isDiffLoading && !comparisonError,
     reviewActions,

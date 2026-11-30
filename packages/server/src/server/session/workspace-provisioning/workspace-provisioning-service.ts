@@ -327,6 +327,7 @@ export function createWorkspaceProvisioningService(deps: {
       // COMPAT(workspaceCreateMissingProjectId): added in v0.1.107, remove after 2027-01-15.
       project = await findOrCreateProjectForDirectory(normalizedCwd);
     }
+    // oxlint-disable-next-line complexity
     const create = async () => {
       const baseMetadata =
         checkout.isGit && checkout.isPaseoOwnedWorktree

@@ -107,6 +107,7 @@ export interface ArchiveByScopeRequest {
   // Aborting cancels the archive at its next checkpoint. Removing the worktree directory is the
   // point of no return: once it starts the archive completes.
   signal?: AbortSignal;
+  canArchive?: () => Promise<boolean>;
 }
 
 // Cancellation carries the operation stamp even before the workspace record is archived.
@@ -209,6 +210,9 @@ async function archiveByScopeWithPriority(
     checkpoint();
     const target = await resolveArchiveTarget(dependencies, request.scope);
     const targetWorkspaceIds = target.workspaceIds;
+    if (request.canArchive && !(await request.canArchive())) {
+      return { archivedAgentIds: [], archivedWorkspaceIds: [], removedDirectory: false };
+    }
 
     await stopWorkspaceSetups(dependencies, target.setupWorkspaceIds, request.requestId);
     checkpoint();
@@ -929,7 +933,9 @@ async function isDirectoryUnreferenced(
     const backingDirectory = await resolveWorkspaceBackingDirectory(workspace, dependencies);
     if (matchesTarget(backingDirectory.path)) return false;
     if (
-      (targetDirectory.worktreeManagerPluginId || backingDirectory.worktreeManagerPluginId) &&
+      (targetDirectory.worktreeManagerPluginId ||
+        backingDirectory.worktreeManagerPluginId ||
+        targetDirectory.vcsWorkingCopy) &&
       (isRealpathInsideRoot(target, backingDirectory.path) ||
         isRealpathInsideRoot(target, workspace.cwd))
     ) {

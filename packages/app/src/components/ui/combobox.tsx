@@ -441,6 +441,7 @@ export function ComboboxItem({
       <Pressable
         {...rowAccessibility}
         testID={testID}
+        dataSet={dataSet}
         disabled={disabled}
         onPress={onPress}
         style={itemPressableStyle}
@@ -457,6 +458,7 @@ export function ComboboxItem({
       <Pressable
         {...rowAccessibility}
         testID={testID}
+        dataSet={dataSet}
         disabled={disabled}
         onPress={onPress}
         style={splitPressableStyle}

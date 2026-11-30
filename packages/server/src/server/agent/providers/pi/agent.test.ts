@@ -135,15 +135,6 @@ interface PaseoExtensionTestOptions {
   appendEntry?: (customType: string, data: unknown) => void;
 }
 
-interface PiTestCustomEntry {
-  type: "custom";
-  customType: string;
-  data: unknown;
-  id: string;
-  parentId: string | null;
-  timestamp: string;
-}
-
 interface PiSessionEntry {
   type: "message";
   id: string;
@@ -2575,9 +2566,11 @@ describe("PiRpcAgentSession", () => {
       piAssistantEntry("two-reply", "two"),
     ];
     const notifications: string[] = [];
+    const branch = entries.filter((entry) => !entry.id.startsWith("abandoned"));
     const context = {
       sessionManager: {
         getEntries: () => entries,
+        getBranch: () => branch,
       },
       ui: { notify: (message: string) => notifications.push(message) },
     };
@@ -4166,7 +4159,7 @@ describe("PiRpcAgentClient", () => {
       text: "Expanded template",
     });
     fake.messages = [{ role: "user", content: "Expanded template" }];
-    fake.contextUserEntries = [
+    fake.historyUserEntries = [
       { id: "native-user", parentId: "checkpoint-1", text: "Expanded template" },
     ];
     fake.finishTurn();

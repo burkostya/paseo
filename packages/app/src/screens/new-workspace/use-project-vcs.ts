@@ -22,6 +22,7 @@ import {
 } from "./isolation-model";
 import { useWorkingCopyValidator } from "@/vcs/working-copy-fields";
 
+// oxlint-disable-next-line complexity
 export function useProjectVcs(
   serverId: string,
   project: HostProjectListItem | null,

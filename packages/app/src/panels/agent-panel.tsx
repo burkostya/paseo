@@ -1174,6 +1174,7 @@ function ChatAgentContent({
   );
 }
 
+// oxlint-disable-next-line complexity
 const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   serverId,
   workspaceId,
