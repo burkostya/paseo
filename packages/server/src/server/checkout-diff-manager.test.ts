@@ -92,6 +92,11 @@ test("Committed ignores working-tree edits while All and Uncommitted include the
     const committed = await manager.read({ cwd, compare: { mode: "base", baseRef: "main" } });
     const all = await manager.read({ cwd, compare: { mode: "all", baseRef: "main" } });
     const uncommitted = await manager.read({ cwd, compare: { mode: "uncommitted" } });
+    const legacyAll = await manager.read({
+      cwd,
+      compare: { mode: "base", baseRef: "main", includeWorkingTree: true },
+    });
+    expect(legacyAll).toEqual(all);
     expect(committed.files[0].hunks[0].lines).toContainEqual(
       expect.objectContaining({ type: "add", content: "const value = 1;" }),
     );

@@ -215,6 +215,7 @@ export function DraggableList<T>({
       if (!onDragEndWithIntent) return rendered;
       return (
         <View
+          // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop
           ref={(node: View | null) => {
             const measurable = node as MeasurableView | null;
             rowNodesRef.current.set(itemKey, measurable);
@@ -226,6 +227,7 @@ export function DraggableList<T>({
               });
             }
           }}
+          // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop
           onLayout={(event) => handleRowLayout(itemKey, event)}
         >
           {rendered}
@@ -396,26 +398,28 @@ export function DraggableList<T>({
     [shouldShowRefreshControl, refreshing, onRefresh, theme.colors.foregroundMuted, refreshColors],
   );
 
+  const setRootDropZoneNode = useCallback((node: View | null) => {
+    rootDropZoneNodeRef.current = node as MeasurableView | null;
+  }, []);
+
   const resolvedListFooter = useMemo<ReactElement | null>(() => {
     if (!onDragEndWithIntent || !treeRootDropZone) return ListFooterComponent ?? null;
     return (
       <View>
-        <View
-          ref={(node: View | null) => {
-            rootDropZoneNodeRef.current = node as MeasurableView | null;
-          }}
-          onLayout={handleRootDropZoneLayout}
-        >
+        <View ref={setRootDropZoneNode} onLayout={handleRootDropZoneLayout}>
           {treeRootDropZone}
         </View>
         {ListFooterComponent}
       </View>
     );
-  }, [ListFooterComponent, handleRootDropZoneLayout, onDragEndWithIntent, treeRootDropZone]);
+  }, [
+    ListFooterComponent,
+    handleRootDropZoneLayout,
+    onDragEndWithIntent,
+    setRootDropZoneNode,
+    treeRootDropZone,
+  ]);
 
-  // The item wrapper needs per-cell measurement callbacks; these callbacks are intentionally
-  // recreated with the cell key because React Native invokes them for the mounted cell.
-  // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop
   return (
     <ListComponent
       testID={testID}

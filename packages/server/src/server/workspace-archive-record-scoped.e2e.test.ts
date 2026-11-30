@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { CLIENT_CAPS } from "@getpaseo/protocol/client-capabilities";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { getFullAccessConfig } from "./daemon-e2e/agent-configs.js";
@@ -153,6 +154,43 @@ function collectWorkspaceTitles(client: DaemonClient): {
   });
   return { workspaces, stop };
 }
+
+test("manual workspace placement preserves provenance and reaches older fork clients", async () => {
+  const cwd = makeTempDir("workspace-placement-");
+  const originId = await createLocalWorkspace(cwd, "origin");
+  const destinationId = await createLocalWorkspace(cwd, "destination");
+  const caller = await ctx.client.createAgent({
+    ...getFullAccessConfig("codex"),
+    cwd,
+    workspaceId: originId,
+  });
+  const created = await ctx.client.createWorkspace({
+    source: { kind: "directory", path: cwd },
+    title: "child",
+    callerAgentId: caller.id,
+  });
+  if (!created.workspace) throw new Error(created.error ?? "Failed to create child workspace");
+  const childId = created.workspace.id;
+  expect(created.workspace.parentWorkspaceId).toBe(originId);
+
+  const olderClient = new DaemonClient({
+    url: `ws://127.0.0.1:${ctx.daemon.port}/ws`,
+    capabilities: { [CLIENT_CAPS.workspaceHierarchyPlacement]: false },
+  });
+  try {
+    await olderClient.connect();
+    await ctx.client.setWorkspaceParent(childId, destinationId);
+    const modern = (await ctx.client.fetchWorkspaces()).entries.find(({ id }) => id === childId);
+    const older = (await olderClient.fetchWorkspaces()).entries.find(({ id }) => id === childId);
+    expect(modern).toMatchObject({
+      parentWorkspaceId: originId,
+      hierarchyParentWorkspaceId: destinationId,
+    });
+    expect(older?.parentWorkspaceId).toBe(destinationId);
+  } finally {
+    await olderClient.close();
+  }
+});
 
 test("archiving one of two workspaces sharing a cwd spares the sibling and the directory", async () => {
   const cwd = makeTempDir("workspace-archive-shared-cwd-");

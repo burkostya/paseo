@@ -271,6 +271,7 @@ function visibleStoredBackgroundWork(
   return record.internal || record.archivedAt ? undefined : summary;
 }
 
+// oxlint-disable-next-line complexity
 export function buildStoredAgentPayload(
   record: StoredAgentRecord,
   validProviders: Iterable<AgentProvider>,

@@ -67,7 +67,6 @@ import {
   type SidebarWorkspaceTrailing,
 } from "@/components/sidebar/workspace-trailing";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
-import { useSidebarExpandedSectionsStore } from "@/stores/sidebar-expanded-sections-store";
 import {
   SidebarWorkspaceContextMenu,
   SidebarWorkspaceMenu,

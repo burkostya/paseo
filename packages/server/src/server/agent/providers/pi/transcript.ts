@@ -1,10 +1,19 @@
 import { z } from "zod";
 import { getUserMessageText, type PiCapturedUserMessageEntry } from "./history-mapper.js";
 import type { PiAgentMessage } from "./rpc-types.js";
+import {
+  PASEO_PI_CHECKPOINT_ENTRY_TYPE,
+  PASEO_PI_DISCARDED_CHECKPOINT_ENTRY_TYPE,
+  PASEO_PI_NATIVE_COMMAND_ENTRY_TYPE,
+  PASEO_PI_REWIND_ENTRY_TYPE,
+  PiCommandCheckpointSchema,
+  type PiContextCommandCheckpoint,
+} from "./command-checkpoints.js";
 
 export interface PiTranscript {
   messages: PiAgentMessage[];
   userEntries: PiCapturedUserMessageEntry[];
+  commandCheckpoints?: PiContextCommandCheckpoint[];
 }
 
 const text = z.object({ type: z.literal("text"), text: z.string() }).passthrough();
@@ -74,6 +83,8 @@ const record = z
     id: z.string().optional(),
     parentId: z.string().nullable().optional(),
     message: z.unknown().optional(),
+    customType: z.string().optional(),
+    data: z.unknown().optional(),
   })
   .passthrough();
 
@@ -87,8 +98,20 @@ export function readPiTranscript(contents: string): PiTranscript {
   if (header?.type !== "session") throw new Error("Pi transcript is missing its session header");
   const legacy = header.version === 1;
   const branch = legacy ? records : activeBranch(records);
+  const excludedCheckpoints = readExcludedCheckpoints(records, branch);
   const result: PiTranscript = { messages: [], userEntries: [] };
   for (const entry of branch) {
+    if (entry.type === "custom" && entry.customType === PASEO_PI_CHECKPOINT_ENTRY_TYPE) {
+      const data = entry.data && typeof entry.data === "object" ? entry.data : {};
+      const checkpoint = PiCommandCheckpointSchema.safeParse({ ...entry, ...data });
+      if (checkpoint.success && !excludedCheckpoints.has(checkpoint.data.id)) {
+        (result.commandCheckpoints ??= []).push({
+          ...checkpoint.data,
+          messageIndex: result.messages.length,
+        });
+      }
+      continue;
+    }
     if (entry.type !== "message" && entry.type !== "custom_message") continue;
     const parsed = message.parse(
       entry.type === "custom_message" ? { ...entry, role: "custom" } : entry.message,
@@ -108,6 +131,32 @@ export function readPiTranscript(contents: string): PiTranscript {
       });
   }
   return result;
+}
+
+function readExcludedCheckpoints(
+  records: z.infer<typeof record>[],
+  branch: z.infer<typeof record>[],
+): Set<string> {
+  const exclusions = new Set<string>();
+  const markerData = z.object({ checkpointId: z.string() });
+  for (const entry of records) {
+    if (
+      entry.type === "custom" &&
+      (entry.customType === PASEO_PI_NATIVE_COMMAND_ENTRY_TYPE ||
+        entry.customType === PASEO_PI_DISCARDED_CHECKPOINT_ENTRY_TYPE)
+    ) {
+      const parsed = markerData.safeParse(entry.data);
+      if (parsed.success) exclusions.add(parsed.data.checkpointId);
+    }
+  }
+  const rewindData = z.object({ targetId: z.string() });
+  for (const entry of branch) {
+    if (entry.type === "custom" && entry.customType === PASEO_PI_REWIND_ENTRY_TYPE) {
+      const parsed = rewindData.safeParse(entry.data);
+      if (parsed.success) exclusions.add(parsed.data.targetId);
+    }
+  }
+  return exclusions;
 }
 
 function activeBranch(records: z.infer<typeof record>[]): z.infer<typeof record>[] {

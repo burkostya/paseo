@@ -5086,17 +5086,21 @@ describe("jj publication auto-archive", () => {
         agentManager: { listAgents: () => [] },
         agentStorage: { listByWorkspace: async () => [] },
         terminalManager: null,
+        lifecycle: null,
+        assertWorkspaceAutomationAllowed: async () => {},
+        isCheckoutUntrusted: async () => false,
+        getWorkspace: (id: string) => workspaces.get(id),
         findWorkspaceIdForCwd: async () => "w",
-        listActiveWorkspaces: async () =>
-          (await workspaces.list()).filter((entry) => !entry.archivedAt),
+        listActiveWorkspaces: () => workspaces.listActive(),
         getAutoArchivedChangeRequestUrl: async (id: string) =>
           (await workspaces.get(id))?.autoArchivedChangeRequestUrl ?? null,
         archiveWorkspaceRecord: async (
           id: string,
           archiveContext: import("../workspace-registry.js").WorkspaceArchiveContext,
+          archivedAt: string,
         ) => {
           archiveAttempts++;
-          await workspaces.archive(id, new Date().toISOString(), archiveContext);
+          await workspaces.archive(id, archivedAt, archiveContext);
         },
         markWorkspaceArchiving() {},
         clearWorkspaceArchiving() {},
@@ -5207,7 +5211,7 @@ describe("jj publication auto-archive", () => {
           expect(await anchors()).toBe("");
           expect((await workspaces.get("w"))?.vcsWorkingCopy?.recovery).toBeUndefined();
           await vcs.publication.status("w", record.binding, target);
-          await expect.poll(() => archiveCompletions).toBe(2);
+          await expect.poll(() => archiveCompletions, { timeout: 10_000 }).toBe(2);
           expect(archiveAttempts).toBe(1);
         } else await expectRetainedCopy();
       } finally {

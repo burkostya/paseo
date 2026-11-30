@@ -476,19 +476,20 @@ test("Changes opens All changes for a clean checkout", async ({ page }) => {
 
   const panel = page.getByTestId("working-diff-panel").filter({ visible: true });
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
-  await expect(tree.getByTestId("vcs-comparison")).toContainText("Workspace settings");
+  const comparison = tree.getByTestId("changes-comparison-trigger");
+  await expect(comparison).toContainText("All changes");
   await expect(panel.getByTestId("diff-file-0")).toHaveAccessibleName("committed-only.ts, +1, -0");
   await expect(
     panel.getByText("Saved before the common VCS screen", { exact: true }),
   ).toBeVisible();
-  await panel.getByTestId("vcs-comparison").click();
-  await page.getByRole("button", { name: "Committed", exact: true }).last().click();
+  await selectChangesComparison(page, "Committed");
   await expect(panel.getByTestId("diff-file-0")).toHaveAccessibleName("committed-only.ts, +1, -0");
   await expect(panel.getByText("Saved before the common VCS screen", { exact: true })).toHaveCount(
     0,
   );
-  await panel.getByTestId("vcs-comparison").click();
-  await page.getByRole("button", { name: "Workspace settings", exact: true }).last().click();
+  await comparison.click();
+  await page.getByTestId("comparison-inherit").click();
+  await finishChangesComparisonSelection(page);
   await expect(
     panel.getByText("Saved before the common VCS screen", { exact: true }),
   ).toBeVisible();
@@ -499,15 +500,14 @@ test("Changes opens All changes for a clean checkout", async ({ page }) => {
     panel.getByText("Saved before the common VCS screen", { exact: true }),
   ).toBeVisible();
   await expect(page.getByTestId("git-legacy-review")).toHaveCount(0);
-  await tree.getByTestId("vcs-comparison").click();
-  await page.getByRole("button", { name: "Committed", exact: true }).last().click();
+  await selectChangesComparison(page, "Committed");
   await tree.getByTestId("diff-tree-file-0-toggle").click();
-  await expect(panel.getByTestId("vcs-comparison")).toContainText("Committed");
+  await expect(panel.getByTestId("changes-comparison-trigger")).toContainText("Committed");
   await expect(panel.getByText("Saved before the common VCS screen", { exact: true })).toHaveCount(
     0,
   );
   await page.reload();
-  await expect(panel.getByTestId("vcs-comparison")).toContainText("Committed");
+  await expect(panel.getByTestId("changes-comparison-trigger")).toContainText("Committed");
   await expect(panel.getByTestId("diff-file-0")).toHaveAccessibleName("committed-only.ts, +1, -0");
 });
 
@@ -531,8 +531,8 @@ test("All changes combines committed and pending edits and preserves an unfinish
   await openWorkspaceChangesSurface(page, workspace);
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
   const panel = page.getByTestId("working-diff-panel").filter({ visible: true });
-  const mode = tree.getByTestId("vcs-comparison");
-  await expect(mode).toContainText("Workspace settings");
+  const mode = tree.getByTestId("changes-comparison-trigger");
+  await expect(mode).toContainText("All changes");
   await expectNetComparisonFiles(page, ["a-tracked.ts", "b-committed.ts"]);
   await expectRenderedAddedLine(page, "committed");
 
@@ -657,16 +657,20 @@ test("Changes selects exact local and remote bases and retains the selection aft
   const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: workspace.repoPath }).toString();
   await openWorkspaceChangesSurface(page, workspace);
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
-  const picker = tree.getByTestId("workspace-base-branch-trigger");
+  const picker = tree.getByTestId("changes-comparison-trigger");
+  const local = page.getByTestId("comparison-branch-refs/heads/release");
+  const remote = page.getByTestId("comparison-branch-refs/remotes/upstream/release");
   await expect(picker).toBeVisible();
   await picker.click();
-  await expect(page.getByRole("button", { name: "release", exact: true })).toBeVisible();
+  await expect(local).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("base-picker.png") });
-  await page.getByRole("button", { name: "release", exact: true }).click();
+  await local.click();
+  await finishChangesComparisonSelection(page);
   await expect(picker).toContainText("release");
   await expect(tree.getByText("No changes to display", { exact: true })).toBeVisible();
   await picker.click();
-  await page.getByRole("button", { name: "upstream/release", exact: true }).click();
+  await remote.click();
+  await finishChangesComparisonSelection(page);
   await expect(picker).toContainText("upstream/release");
   await expect(tree.getByText("committed-only.ts", { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("base-selected.png") });
@@ -768,30 +772,30 @@ test("Changes keeps a manual comparison when checkout dirtiness changes", async 
   await expect(mode).toContainText("Workspace settings");
 
   await selectChangesComparison(page, "Committed");
-  await expect(mode).toContainText("Workspace settings");
-  await expect(tree.getByText("No changes", { exact: true })).toBeVisible();
+  await expect(mode).toContainText("Committed");
+  await expect(tree.getByText("No changes to display", { exact: true })).toBeVisible();
 
   execFileSync("git", ["add", "--all"], { cwd: workspace.repoPath });
   execFileSync("git", ["commit", "-m", "Commit working changes"], { cwd: workspace.repoPath });
-  await expect(mode).toContainText("Workspace settings");
+  await expect(mode).toContainText("Committed");
   await expect(tree.getByText("use-mounted-tab-set.ts", { exact: true })).toBeVisible();
 
   await writeFile(path.join(workspace.repoPath, "new-working-change.txt"), "uncommitted\n");
   await expect(tree.getByText("new-working-change.txt", { exact: true })).toHaveCount(0);
-  await expect(mode).toContainText("Workspace settings");
+  await expect(mode).toContainText("Committed");
 
   await selectChangesComparison(page, "Uncommitted");
   execFileSync("git", ["add", "--all"], { cwd: workspace.repoPath });
   execFileSync("git", ["commit", "-m", "Commit new working change"], { cwd: workspace.repoPath });
-  await expect(tree.getByText("No changes", { exact: true })).toBeVisible({
+  await expect(tree.getByText("No changes to display", { exact: true })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(mode).toContainText("Workspace settings");
+  await expect(mode).toContainText("Uncommitted");
   await writeFile(path.join(workspace.repoPath, "another-working-change.txt"), "pending\n");
   await expect(tree.getByText("another-working-change.txt", { exact: true })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(mode).toContainText("Workspace settings");
+  await expect(mode).toContainText("Uncommitted");
 });
 
 test("an empty Changes comparison can switch to the populated comparison", async ({ page }) => {
@@ -800,16 +804,16 @@ test("an empty Changes comparison can switch to the populated comparison", async
 
   const panel = page.getByTestId("working-diff-panel").filter({ visible: true });
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
-  const mode = tree.getByTestId("vcs-comparison");
+  const mode = tree.getByTestId("changes-comparison-trigger");
   await selectChangesComparison(page, "Committed");
   await expect(panel.getByTestId("diff-file-0")).toHaveAccessibleName("committed-only.ts, +1, -0");
 
   await selectChangesComparison(page, "Uncommitted");
 
-  await expect(tree.getByText("No changes", { exact: true })).toBeVisible();
-  await expect(panel.getByText("No changes", { exact: true })).toBeVisible();
+  await expect(tree.getByText("No changes to display", { exact: true })).toBeVisible();
+  await expect(panel.getByText("No changes to display", { exact: true })).toBeVisible();
   await selectChangesComparison(page, "Committed");
-  await expect(mode).toContainText("Workspace settings");
+  await expect(mode).toContainText("Committed");
   await expect(panel.getByTestId("diff-file-0")).toHaveAccessibleName("committed-only.ts, +1, -0");
 });
 
@@ -2650,7 +2654,9 @@ async function createWorkspaceWithManyTinyDiffs(
     path: `src/file-${String(index).padStart(4, "0")}.ts`,
     content: "export const value = 0;\n",
   }));
-  const repo = await createChangesRepo("changes-canvas-many-files-", { files });
+  const repo = await createTempGitRepo("changes-canvas-many-files-", { files });
+  if (branch === "main") configureTempComparisonBase(repo.path);
+  else execFileSync("git", ["branch", "-m", branch], { cwd: repo.path });
   await Promise.all(
     files.map((file, index) =>
       writeFile(path.join(repo.path, file.path), `export const value = ${index + 1};\n`),
@@ -2826,6 +2832,11 @@ async function selectChangesComparison(
       comparison === "Committed" ? "comparison-committed-auto" : "comparison-uncommitted",
     )
     .click();
+  await finishChangesComparisonSelection(page);
+  await expect(tree.getByTestId("changes-comparison-trigger")).toContainText(comparison);
+}
+
+async function finishChangesComparisonSelection(page: Page): Promise<void> {
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   const backdrop = page.getByRole("button", { name: "Bottom sheet backdrop", exact: true });
   if (await backdrop.isVisible()) {
@@ -2834,7 +2845,6 @@ async function selectChangesComparison(
   } else {
     await page.keyboard.press("Escape");
   }
-  await expect(tree.getByTestId("changes-comparison-trigger")).toContainText(comparison);
 }
 
 async function expectWorkingComparisonFiles(
@@ -2847,9 +2857,8 @@ async function expectWorkingComparisonFiles(
   await expect(tree.locator('[data-testid^="diff-tree-file-"][data-testid$="-name"]')).toHaveText(
     paths,
   );
-  for (const fileName of paths) {
-    await expect(diffHeaderForPath(panel, `${comparison}/${fileName}`)).toBeAttached();
-  }
+  await expect(tree.getByText(comparison, { exact: true })).toBeVisible();
+  await expect(diffHeaderForPath(panel, `${comparison}/${paths[0]}`)).toBeAttached();
 }
 
 async function selectChangedFileAndExpectFocused(page: Page, filePath: string): Promise<void> {

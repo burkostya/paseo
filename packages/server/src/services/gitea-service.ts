@@ -1220,11 +1220,11 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
     args: string[],
     runOptions: TeaCommandRunnerOptions,
   ): Promise<TeaCommandResult> {
-    const runTea = (args: string[]) =>
+    const runTea = (commandArgs: string[]) =>
       runWithResolvedCliPath({
         resolvePath: resolveTea,
         createMissingError: () => new TeaCliMissingError(),
-        run: (executablePath) => runner(args, { ...runOptions, executablePath }),
+        run: (executablePath) => runner(commandArgs, { ...runOptions, executablePath }),
       });
     try {
       let scopedArgs = args;

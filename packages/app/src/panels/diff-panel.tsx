@@ -91,9 +91,13 @@ function ChangesPanel() {
     (path: string) => openPreferredTarget({ kind: "file", path }, "diffFiles"),
     [openPreferredTarget],
   );
-  const modern = usesProviderVcsUi(workspace?.vcsProviderId, comparisonViews);
-  // COMPAT(vcsGitUi): v0.15.2; remove after 2027-06-06 when pre-comparison hosts expire.
-  if (modern)
+  const providerRequest =
+    target.kind === "working_diff" && (target.vcsAction || target.vcsComparison || target.vcsView);
+  const useProviderPanel = usesProviderVcsUi(
+    workspace?.vcsProviderId,
+    comparisonViews && Boolean(providerRequest),
+  );
+  if (useProviderPanel)
     return (
       <View
         style={styles.container}

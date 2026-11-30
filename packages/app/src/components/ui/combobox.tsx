@@ -379,6 +379,7 @@ export function ComboboxItem({
     return (
       <Pressable
         testID={testID}
+        dataSet={dataSet}
         disabled={disabled}
         onPress={onPress}
         style={itemPressableStyle}
@@ -394,6 +395,7 @@ export function ComboboxItem({
     <View style={splitRowStyle} onPointerEnter={handleHoverIn} onPointerLeave={handleHoverOut}>
       <Pressable
         testID={testID}
+        dataSet={dataSet}
         disabled={disabled}
         onPress={onPress}
         style={splitPressableStyle}

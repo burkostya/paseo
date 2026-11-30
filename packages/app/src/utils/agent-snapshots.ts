@@ -57,6 +57,7 @@ export function derivePendingPermissionKey(
   return `${agentId}:${fallbackId}`;
 }
 
+// oxlint-disable-next-line complexity
 export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
   return {
     id: agent.id,

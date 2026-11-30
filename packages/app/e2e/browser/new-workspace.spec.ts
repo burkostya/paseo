@@ -53,7 +53,7 @@ import {
   type LocalGhPrFixture,
 } from "../support/helpers/github-fixtures";
 import { getServerId } from "../support/helpers/server-id";
-import { selectSidebarStatusGrouping } from "../support/helpers/sidebar";
+import { openProjectContextMenu, selectSidebarStatusGrouping } from "../support/helpers/sidebar";
 import { getE2EDaemonPort } from "../support/helpers/daemon-port";
 import { expectAddProjectTab } from "../support/helpers/add-project-flow";
 import { seedSavedSettingsHosts } from "../support/helpers/settings";
@@ -927,6 +927,65 @@ test.describe("New workspace flow", () => {
         .filter({ visible: true })
         .locator('[data-testid^="workspace-tab-agent_"]');
       await expect(agentTabs).toHaveCount(1, { timeout: 30_000 });
+    } finally {
+      await tempRepo.cleanup();
+    }
+  });
+
+  test("imports selected existing worktrees and restores the same workspace after archive", async ({
+    page,
+  }) => {
+    const tempRepo = await createTempGitRepo("existing-worktree-batch-");
+    const branches = ["e2e/first", "e2e/second"];
+    try {
+      for (const [index, branch] of branches.entries()) {
+        execSync(
+          `git worktree add -b ${branch} ${JSON.stringify(path.join(tempRepo.path, `copy-${index}`))}`,
+          {
+            cwd: tempRepo.path,
+            stdio: "ignore",
+          },
+        );
+      }
+      const project = await openProjectViaDaemon(client, tempRepo.path);
+      localWorkspaceIds.add(project.workspaceId);
+      localProjectIds.add(project.projectId);
+      await gotoAppShell(page);
+      await waitForSidebarHydration(page);
+      await openProjectContextMenu(page, project.projectKey);
+      await page.getByTestId(`sidebar-project-menu-import-worktrees-${project.projectKey}`).click();
+
+      const rows = branches.map((branch) =>
+        page.getByRole("checkbox", { name: new RegExp(`^${branch},`) }),
+      );
+      for (const row of rows) await row.click();
+      const addSelected = page.getByTestId("import-worktrees-submit");
+      await addSelected.click();
+      await expect(addSelected).toHaveText("Add selected (0)");
+      for (const row of rows) await expect(row).toBeDisabled();
+
+      const { worktrees } = await client.listProjectWorktrees(project.projectId);
+      const imported = worktrees.filter((worktree) => branches.includes(worktree.branch ?? ""));
+      expect(imported).toHaveLength(2);
+      for (const worktree of imported) {
+        expect(worktree.workspaceId).toBeTruthy();
+        localWorkspaceIds.add(worktree.workspaceId!);
+      }
+      const first = imported.find((worktree) => worktree.branch === branches[0])!;
+      await archiveLocalWorkspaceFromDaemon(client, first.workspaceId!);
+      expect(existsSync(first.path)).toBe(true);
+
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(rows[0]).toBeEnabled();
+      await rows[0].click();
+      await addSelected.click();
+      await expect(addSelected).toHaveText("Add selected (0)");
+      await expect(rows[0]).toBeDisabled();
+      const refreshed = await client.listProjectWorktrees(project.projectId);
+      expect(refreshed.worktrees.find((worktree) => worktree.path === first.path)).toMatchObject({
+        workspaceId: first.workspaceId,
+        archived: false,
+      });
     } finally {
       await tempRepo.cleanup();
     }

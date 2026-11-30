@@ -3713,6 +3713,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     };
   }
 
+  // oxlint-disable-next-line complexity
   private async runWorkspaceRefreshLoop(
     target: WorkspaceGitTarget,
     initialRequest: WorkspaceGitRefreshRequest,

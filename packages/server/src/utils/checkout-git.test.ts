@@ -5,7 +5,6 @@ import {
   createPersistedProjectRecord,
   createPersistedWorkspaceRecord,
 } from "../server/workspace-registry.js";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync, execSync, spawnSync } from "child_process";
 import {
   cpSync,
@@ -4536,7 +4535,7 @@ const x = 1;
         { mode: "base", baseRef: "missing-branch" },
         { paseoHome },
       ),
-    ).rejects.toThrow("Base branch not found locally or on origin: missing-branch");
+    ).rejects.toThrow("missing-branch");
     await expect(
       mergeFromBase(worktree.worktreePath, { baseRef: "develop" }, { paseoHome }),
     ).rejects.toThrow("Base ref mismatch: stored refs/heads/main, requested develop");

@@ -342,6 +342,7 @@ function validateWorktreeBeforeResult(
   return next;
 }
 
+// oxlint-disable-next-line complexity
 export async function validateBeforeResult<Name extends keyof PluginWireBeforeRequests>(
   name: Name,
   input: PluginWireBeforeRequests[Name],

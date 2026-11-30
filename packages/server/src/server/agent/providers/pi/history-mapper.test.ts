@@ -411,20 +411,58 @@ test("replays both sides of compaction with native IDs and isolates rewound bran
       parentId: "u1",
       message: { role: "assistant", content: [{ type: "text", text: "old answer" }] },
     },
-    { type: "compaction", id: "c1", parentId: "a1", summary: "summary", firstKeptEntryId: "a1" },
-    { type: "message", id: "u2", parentId: "c1", message: { role: "user", content: "follow up" } },
+    {
+      type: "custom",
+      id: "compact-checkpoint",
+      parentId: "a1",
+      customType: "paseo_command_checkpoint",
+      timestamp: "2026-10-07T19:57:21.780Z",
+      data: { text: "/compact" },
+    },
+    {
+      type: "compaction",
+      id: "c1",
+      parentId: "compact-checkpoint",
+      summary: "summary",
+      firstKeptEntryId: "a1",
+    },
+    {
+      type: "custom",
+      id: "template-checkpoint",
+      parentId: "c1",
+      customType: "paseo_command_checkpoint",
+      timestamp: "2026-10-07T19:57:21.781Z",
+      data: { text: "/template" },
+    },
+    {
+      type: "message",
+      id: "u2",
+      parentId: "template-checkpoint",
+      message: { role: "user", content: "follow up" },
+    },
+    {
+      type: "custom",
+      id: "native-template",
+      parentId: "u2",
+      customType: "paseo_command_native_prompt",
+      data: { checkpointId: "template-checkpoint", messageId: "u2" },
+    },
   ];
   const decode = (rows: unknown[]) =>
     readPiTranscript(rows.map((row) => JSON.stringify(row)).join("\n"));
   const history = decode(records);
   expect(history.userEntries.map((entry) => entry.id)).toEqual(["u1", "u2"]);
   expect(history.messages.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+  expect(history.commandCheckpoints).toMatchObject([
+    { id: "compact-checkpoint", messageIndex: 2, text: "/compact" },
+  ]);
   expect(await collectHistory(history.messages, history.userEntries)).toHaveLength(3);
   const rewound = [
     ...records,
     { type: "custom", id: "r1", parentId: null, customType: "paseo_rewind" },
   ];
   expect(decode(rewound).messages).toEqual([]);
+  expect(decode(rewound).commandCheckpoints).toBeUndefined();
   const replacement = [
     ...rewound,
     {

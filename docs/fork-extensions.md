@@ -1,42 +1,37 @@
 # Fork extensions
 
-This checkout is based on upstream `v0.15.2` (`e896c05b09707e711a2324fcab7da84a0ae57291`).
-Each row records behavior that release still lacks and the fork keeps.
+This fork is based on upstream `v0.18.2` (`7762ce06398a365a31befd507da9319d0175b6b6`).
+The following extensions build on that release.
 
-| Extension                | Status in upstream `v0.15.2` and fork decision                                                         | Remove when upstream provides                                                                                             | Plugin API decision                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Shared diff comparison   | Use upstream All changes; keep host settings, workspace overrides, automatic base and shared counters. | Persistent project/workspace settings, compatible legacy projection, shared counters and the same automatic-base sources. | Keep local: no complete comparison settings seam.                           |
-| Desktop/Sway attention   | Keep the desktop bridge and Sway urgency.                                                              | Equivalent desktop attention and Sway urgency.                                                                            | Keep local: desktop IPC and compositor integration are not plugin surfaces. |
-| Workspace hierarchy      | Keep parent-child controls and subtree actions with upstream sorting and filters.                      | Parent-child workspaces, ordering, collapse and subtree archive/restore.                                                  | Keep local: hierarchy belongs to the daemon and workspace shell.            |
-| Agent profile identity   | Keep launch-profile identity in session persistence and serialization.                                 | Profile identity survives create, restore, fork and session serialization.                                                | Keep local: identity spans app and daemon.                                  |
-| Layered configuration    | Keep ordered `.conf.d` layers, tombstones and write ownership.                                         | Equivalent layered reads, deletion semantics and writes for all configuration fields.                                     | Keep local: daemon configuration is not a plugin surface.                   |
-| Existing worktree import | Keep discovery and import of an existing worktree path.                                                | Existing-worktree discovery and import through the workspace lifecycle.                                                   | Keep local: project and workspace creation belong to daemon and app.        |
-| Continue after error     | Keep the guarded composer action after a run error.                                                    | Equivalent continuation with pending and error states.                                                                    | Keep local: this is app run-state handling.                                 |
-| Pi command rewind        | Keep command checkpoints and history projection.                                                       | Durable rewind boundaries for commands without user messages.                                                             | Keep local: provider identity and branch order belong to the Pi adapter.    |
-| Replica-cache retry      | Keep single-flight persistence, delayed retries and guarded reads.                                     | Equivalent retry coordination, bounded retries and read safety.                                                           | Keep local: this is internal replica-cache lifecycle.                       |
+| Extension                | What the fork keeps                                                                                                                                                                              | Remove when upstream provides                                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Shared diff comparison   | Host-owned project defaults and workspace overrides, automatic base selection, and shared counters for upstream Changes modes. Older fork clients can still request the working-tree comparison. | Equivalent persistent settings, base selection, counters, and support for saved settings and legacy requests.                   |
+| Desktop/Sway attention   | A window attention request through the desktop bridge and Sway urgency.                                                                                                                          | Equivalent desktop attention and Sway integration.                                                                              |
+| Workspace hierarchy      | Manual nesting, ordering, collapse, and subtree archive and restore. Placement is separate from workspace origin, with compatibility for old records and clients.                                | Equivalent manual placement and subtree lifecycle, with a way to carry forward the saved layout.                                |
+| Agent profile identity   | Profile ID survives creation, reload, fork, and serialization. The upstream catalog and model picker resolve that ID.                                                                            | The launch profile ID persists across the same agent lifecycle.                                                                 |
+| Layered configuration    | Ordered `.conf.d` layers, deletion masks, and writes to the layer that owns each setting.                                                                                                        | Equivalent layered reads, deletion semantics, and write ownership for configuration fields.                                     |
+| Existing worktree import | Batch import from the project, duplicate prevention, and restoration of an archived entry. Git discovery and single-worktree selection use upstream behavior.                                    | The project can import multiple existing worktrees and reuse archived entries through the workspace lifecycle.                  |
+| Continue after error     | Continue uses the upstream send path and reports pending sends and errors.                                                                                                                       | Equivalent continuation with pending and error states.                                                                          |
+| Pi command rewind        | Durable checkpoints and history projection for commands without a user message.                                                                                                                  | The Pi adapter can rewind across the same command boundaries.                                                                   |
+| Replica cache            | A shared writer coordinates concurrent saves and retries failed persistence after a delay. Upstream owns read, eviction, and transcript rules.                                                   | Equivalent write coordination and retry behavior.                                                                               |
+| Git and Jujutsu          | VCS provider selection, checkout observation, and branch publication. Git worktrees use the upstream lifecycle and Jujutsu working copies use the VCS provider.                                  | Equivalent selection, observation, publication, and working-copy lifecycle through upstream APIs.                               |
+| Plannotator              | The plugin persists review state and can start independent Guide agents through Paseo.                                                                                                           | Equivalent persistent reviews and independent Guide agents, or upstream plugin interfaces that cover the remaining integration. |
 
-## Retired from this fork
+## Upstream-owned behavior
 
-The composer prompt history and workspace MRU shortcuts were removed during the `v0.10.2` update.
-Keep ordinary conversation history, workspace navigation, and last-workspace restoration.
-Native Codex command catalog and routing are upstream-owned as of `v0.10.2`.
-Plan cards use the upstream implementation from `v0.15.2` for evaluation.
-Pi live reasoning grouping and overlap reconciliation are upstream-owned as of `v0.15.2`.
+Use the upstream Markdown renderer, usage tracking, workspace drafts, agent reload, and Codex
+command catalog. Pi discovery, ordinary command execution, and compaction also use upstream paths.
+Use upstream worktree discovery, workspace sorting and filtering, and the model catalog.
 
-## Upstream-owned replacements
+The Mermaid npm patch and its Nix postinstall step were retired in `v0.18.2`. The bundled Markdown
+package renders the diagrams covered by the fork's desktop regression test.
 
-Use the upstream Codex command listing and routing; do not restore the fork command catalog or
-dispatcher.
-
-Use the upstream Nix runtime tracing for `node-pty`; do not restore the fork's hard-coded native-addon path.
-
-Do not restore fork implementations for behaviors covered by upstream `v0.15.2`. Use the upstream
-Markdown renderer, quota/usage service, workspace draft retention, agent reload flow, Pi command
-discovery and ordinary execution, and settled compaction lifecycle. Keep upstream background
-workspace filtering and the profile catalog.
+The composer prompt history and workspace MRU shortcuts were retired in `v0.10.2`. Upstream owns
+Codex command routing as of `v0.10.2`, and plan cards, live Pi reasoning grouping, and Pi overlap
+reconciliation as of `v0.15.2`.
 
 ## Rebase checklist
 
-For each extension, test the upstream status before removing or replaying code. Keep protocol
-changes backward-compatible, and keep capability detection at the owning boundary when a feature
-needs a newer host.
+Check each extension against the target upstream tag. Keep wire changes backward-compatible, and
+gate features that require a newer host at the owning boundary. Use upstream Nix runtime tracing
+for the `node-pty` addon.

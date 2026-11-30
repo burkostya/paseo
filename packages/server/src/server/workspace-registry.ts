@@ -648,13 +648,12 @@ export class FileBackedWorkspaceRegistry
         record.hierarchyParentWorkspaceId === undefined && record.parentWorkspaceId === null,
     );
     if (!legacy) return super.decodeRecords(records);
-    return super.decodeRecords(
-      records.map((record) => {
-        if (record.hierarchyParentWorkspaceId !== undefined) return record;
-        const { parentWorkspaceId, ...rest } = record;
-        return { ...rest, hierarchyParentWorkspaceId: parentWorkspaceId ?? null };
-      }),
-    );
+    for (const record of records) {
+      if (record.hierarchyParentWorkspaceId !== undefined) continue;
+      record.hierarchyParentWorkspaceId = record.parentWorkspaceId ?? null;
+      delete record.parentWorkspaceId;
+    }
+    return super.decodeRecords(records);
   }
 
   subscribeToMutations(

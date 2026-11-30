@@ -56,7 +56,6 @@ import {
   type ToggleSidebarWorkspacePin,
 } from "@/hooks/use-sidebar-workspace-pin";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
-import { useSidebarExpandedSectionsStore } from "@/stores/sidebar-expanded-sections-store";
 import { useHostFeatureMap } from "@/runtime/host-features";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useProjectIcons } from "@/projects/icons";
@@ -2061,10 +2060,6 @@ function ProjectBlock({
     ),
     [project.viewKey, t],
   );
-  const toggleWorkspacesExpanded = useCallback(
-    () => onToggleWorkspacesExpanded(project.viewKey),
-    [project.viewKey, onToggleWorkspacesExpanded],
-  );
   const rowModel = useMemo(
     () =>
       buildSidebarProjectRowModel({
@@ -2753,10 +2748,6 @@ function ProjectModeList({
   const pinnedCollapsed = useSidebarCollapsedSectionsStore((state) => state.collapsedPinned);
   const togglePinnedCollapsed = useSidebarCollapsedSectionsStore(
     (state) => state.togglePinnedCollapsed,
-  );
-  const expandedPinned = useSidebarExpandedSectionsStore((state) => state.expandedPinned);
-  const togglePinnedExpanded = useSidebarExpandedSectionsStore(
-    (state) => state.togglePinnedExpanded,
   );
 
   const manualSort = useSidebarViewStore((state) => state.workspaceSort === "manual");

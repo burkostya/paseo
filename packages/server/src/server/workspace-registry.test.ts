@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 
-import { beforeEach, afterEach, describe, expect, test } from "vitest";
+import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
 
 import { createTestLogger } from "../test-utils/test-logger.js";
 import { writeJsonFileAtomic } from "./atomic-file.js";
@@ -80,6 +80,53 @@ describe("workspace registries", () => {
 
   afterEach(() => {
     rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test("reads legacy workspace placement alongside upstream creation provenance", async () => {
+    const filePath = path.join(tmpDir, "projects", "workspaces.json");
+    const root = createPersistedWorkspaceRecord({
+      workspaceId: "legacy-root",
+      projectId: "project",
+      cwd: tmpDir,
+      kind: "local_checkout",
+      displayName: "root",
+      createdAt: "2026-10-01T00:00:00.000Z",
+      updatedAt: "2026-10-01T00:00:00.000Z",
+    });
+    await writeJsonFileAtomic(filePath, [
+      { ...root, hierarchyParentWorkspaceId: undefined, parentWorkspaceId: null },
+      {
+        ...root,
+        workspaceId: "legacy-child",
+        hierarchyParentWorkspaceId: undefined,
+        parentWorkspaceId: root.workspaceId,
+      },
+      {
+        ...root,
+        workspaceId: "new-child",
+        parentWorkspaceId: root.workspaceId,
+        hierarchyParentWorkspaceId: null,
+      },
+    ]);
+    await workspaceRegistry.initialize();
+    const legacy = await workspaceRegistry.get("legacy-child");
+    expect(legacy?.hierarchyParentWorkspaceId).toBe(root.workspaceId);
+    expect(legacy?.parentWorkspaceId).toBeUndefined();
+    const moved = await workspaceRegistry.setWorkspaceParent({
+      workspaceId: "new-child",
+      parentWorkspaceId: "legacy-child",
+    });
+    expect(moved).toMatchObject({
+      parentWorkspaceId: root.workspaceId,
+      hierarchyParentWorkspaceId: "legacy-child",
+    });
+
+    const reopened = new FileBackedWorkspaceRegistry(filePath, logger);
+    await reopened.initialize();
+    expect(await reopened.get("new-child")).toMatchObject({
+      parentWorkspaceId: root.workspaceId,
+      hierarchyParentWorkspaceId: "legacy-child",
+    });
   });
 
   test("persists comparison choices independently of worktree bases across archive and reload", async () => {

@@ -440,7 +440,7 @@ describe("ReplicaCache", () => {
     );
   });
 
-  it.each(["createdAt", "lastUserMessageAt", "parentWorkspaceId", "forkFieldsVersion"])(
+  it.each(["createdAt", "lastUserMessageAt"])(
     "refetches workspaces cached without %s",
     async (field) => {
       const cached = await cacheWithoutBackgroundVisibility();
@@ -453,6 +453,30 @@ describe("ReplicaCache", () => {
       await expectLegacyWorkspaceRefresh(cached);
     },
   );
+
+  it("reads upstream rows without fork fields and migrates old fork placement", async () => {
+    const { storage, baseline } = await cacheWithoutBackgroundVisibility();
+    const key = `${SERVER_ID}:workspace:workspace-1`;
+    const row = storage.rows.get(key)!;
+    const payload = JSON.parse(row.payload);
+    payload.background = false;
+    delete payload.forkFieldsVersion;
+    delete payload.parentWorkspaceId;
+    storage.rows.set(key, { ...row, payload: JSON.stringify(payload) });
+    const upstream = await createCache(storage).readDirectory(SERVER_ID);
+    expect(upstream.workspaces.get("workspace-1")?.parentWorkspaceId).toBeUndefined();
+    expect(upstream.checkpoint).toEqual(baseline.checkpoint);
+
+    payload.forkFieldsVersion = 2;
+    payload.parentWorkspaceId = "manual-parent";
+    storage.rows.set(key, { ...row, payload: JSON.stringify(payload) });
+    const legacy = await createCache(storage).readDirectory(SERVER_ID);
+    expect(legacy.workspaces.get("workspace-1")).toMatchObject({
+      hierarchyParentWorkspaceId: "manual-parent",
+    });
+    expect(legacy.workspaces.get("workspace-1")?.parentWorkspaceId).toBeUndefined();
+    expect(legacy.checkpoint).toEqual(baseline.checkpoint);
+  });
 
   it.each([true, false, undefined])(
     "preserves background visibility (%s) when reopening a cached workspace",

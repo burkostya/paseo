@@ -999,6 +999,7 @@ export class Session {
   private readonly createAgentLifecycleDispatch: CreateAgentLifecycleDispatch;
   private readonly creationService: Pick<CreationService, "create" | "subscribe">;
 
+  // oxlint-disable-next-line complexity
   constructor(options: SessionOptions) {
     const {
       clientId,
@@ -5216,21 +5217,6 @@ export class Session {
     );
   }
 
-  private async notifyWorkspaceRecovered(workspace: PersistedWorkspaceRecord): Promise<void> {
-    if (this.onWorkspaceRecovered) {
-      try {
-        await this.onWorkspaceRecovered(workspace);
-        return;
-      } catch (error) {
-        this.sessionLogger.warn(
-          { err: error, workspaceId: workspace.workspaceId },
-          "Failed to publish workspace recovery to active sessions",
-        );
-      }
-    }
-    await this.refreshRecoveredWorkspaceForExternalMutation(workspace);
-  }
-
   private async handleWorkspaceRecoveryInspectRequest(
     request: Extract<SessionInboundMessage, { type: "workspace.recovery.inspect.request" }>,
   ): Promise<void> {
@@ -6998,6 +6984,7 @@ export class Session {
     });
   };
 
+  // oxlint-disable-next-line complexity
   private async describeWorkspaceRecord(
     workspace: PersistedWorkspaceRecord,
     projectRecord?: PersistedProjectRecord | null,
@@ -7104,7 +7091,6 @@ export class Session {
     return {
       ...base,
       name: this.resolveWorkspaceDescriptorName(workspace, { includeGitData: true, snapshot }),
-      diffStat: snapshot.git.diffStat ?? null,
       gitRuntime: this.buildWorkspaceGitRuntimePayload(snapshot) ?? undefined,
       githubRuntime: this.buildWorkspaceGitHubRuntimePayload(snapshot),
       // Reuse the forge already resolved on the snapshot (probe-aware; GitHub-only
@@ -9340,11 +9326,11 @@ export class Session {
     );
   }
 
-  private archiveWorkspaceOnLane(workspaceId: string, requestId: string) {
-    return this.workspaceArchiveOperations.archive(workspaceId, async (signal) => {
-      const existing = await this.workspaceRegistry.get(workspaceId);
+  private archiveWorkspaceOnLane(targetWorkspaceId: string, requestId: string) {
+    return this.workspaceArchiveOperations.archive(targetWorkspaceId, async (signal) => {
+      const existing = await this.workspaceRegistry.get(targetWorkspaceId);
       if (!existing) {
-        throw new Error(`Workspace not found: ${workspaceId}`);
+        throw new Error(`Workspace not found: ${targetWorkspaceId}`);
       }
       return archiveByScope(
         {

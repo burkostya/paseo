@@ -64,6 +64,7 @@ const defaultDependencies: ArchiveIfSafeDependencies = {
   killTerminalsForWorkspace,
 };
 
+// oxlint-disable-next-line complexity
 export async function archiveIfSafe(input: {
   workspaceId: string;
   snapshot: WorkspaceGitRuntimeSnapshot;
@@ -123,6 +124,8 @@ export async function archivePublicationIfSafe(input: {
 }): Promise<void> {
   const { event, options, log } = input;
   if (!event.status?.isMerged || !options.vcs) return;
+  if ((await options.getAutoArchivedChangeRequestUrl(event.workspaceId)) === event.status.url)
+    return;
   const canArchive = () =>
     options.vcs!.publication.canArchive(event.workspaceId, event.binding.providerId, event.target);
   if (!(await canArchive())) return;
@@ -161,7 +164,7 @@ async function archiveMergedWorkspace(input: {
       return;
     }
 
-    await deps.archiveByScope(
+    const result = await deps.archiveByScope(
       {
         lifecycle: options.lifecycle,
 
@@ -179,14 +182,20 @@ async function archiveMergedWorkspace(input: {
         assertWorkspaceAutomationAllowed: options.assertWorkspaceAutomationAllowed,
         isCheckoutUntrusted: options.isCheckoutUntrusted,
         listActiveWorkspaces: options.listActiveWorkspaces,
-        archiveWorkspaceRecord: (workspaceIdToArchive, archivedAt) =>
-          options.archiveWorkspaceRecord(
+        archiveWorkspaceRecord: async (workspaceIdToArchive, archivedAt) => {
+          if (input.canArchive && !(await input.canArchive())) {
+            throw new Error(
+              "Working copy changed before auto-archive; keeping the workspace active",
+            );
+          }
+          await options.archiveWorkspaceRecord(
             workspaceIdToArchive,
             {
               autoArchivedChangeRequestUrl: pullRequest.url,
             },
             archivedAt,
-          ),
+          );
+        },
         emitWorkspaceUpdatesForWorkspaceIds: options.emitWorkspaceUpdatesForWorkspaceIds,
         markWorkspaceArchiving: options.markWorkspaceArchiving,
         clearWorkspaceArchiving: options.clearWorkspaceArchiving,
@@ -203,8 +212,10 @@ async function archiveMergedWorkspace(input: {
       {
         scope: { kind: "workspace", workspaceId },
         requestId: "auto-archive-on-merge",
+        ...(input.canArchive ? { canArchive: input.canArchive } : {}),
       },
     );
+    if (!result.archivedWorkspaceIds.includes(workspaceId)) return;
     log.info(
       { workspaceId, cwd, branch: pullRequest.headRefName, pullRequestUrl: pullRequest.url },
       "Auto-archived worktree after PR merge",

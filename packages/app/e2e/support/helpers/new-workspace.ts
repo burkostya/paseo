@@ -29,6 +29,7 @@ type NewWorkspaceDaemonClient = Pick<
   | "enablePlugin"
   | "inspectWorkspaceRecovery"
   | "listProjects"
+  | "listProjectWorktrees"
   | "listTerminals"
   | "on"
   | "patchDaemonConfig"

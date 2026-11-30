@@ -22,7 +22,6 @@ import { BuiltinPluginLoader } from "./builtin/index.js";
 import { createPaseoApi } from "@getpaseo/client";
 
 test("jj publication lookup after daemon restart reports unknown without replaying push", async () => {
-  const { createPaseoApi } = await import("@getpaseo/client");
   const root = await mkdtemp(path.join(tmpdir(), "jj-publication-restart-"));
   const repository = path.join(root, "repository");
   const remote = path.join(root, "remote.git");

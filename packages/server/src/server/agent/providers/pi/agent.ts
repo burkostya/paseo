@@ -113,11 +113,14 @@ import { PiFirstTokenTimer, piReplyStep, piSessionMetrics } from "./metrics.js";
 import { type MeasuredStep, measuredTurnMetrics, TurnMeter } from "../turn-metrics.js";
 import { createSessionMetricsReporter } from "../metrics.js";
 import {
+  PASEO_PI_CHECKPOINT_ENTRY_TYPE,
+  PASEO_PI_DISCARDED_CHECKPOINT_ENTRY_TYPE,
+  PASEO_PI_NATIVE_COMMAND_ENTRY_TYPE,
+  PASEO_PI_REWIND_ENTRY_TYPE,
   PiCommandCheckpointSchema,
   PiCheckpointCaptureSchema,
   resolveLegacyCommandLeaf,
   type PiCommandCheckpoint,
-  type PiContextCommandCheckpoint,
   type PiCheckpointCommand,
   type PiOutOfBandCommandInput,
   type PiBranchNode,
@@ -138,10 +141,6 @@ const PI_BINARY_COMMAND = process.env.PI_COMMAND ?? process.env.PI_ACP_PI_COMMAN
 const PASEO_PI_TREE_EXTENSION_COMMAND = "paseo_tree";
 const PASEO_PI_CAPTURE_EXTENSION_COMMAND = "paseo_capture_entries";
 const PASEO_PI_CHECKPOINT_EXTENSION_COMMAND = "paseo_command_checkpoint";
-const PASEO_PI_CHECKPOINT_ENTRY_TYPE = "paseo_command_checkpoint";
-const PASEO_PI_NATIVE_COMMAND_ENTRY_TYPE = "paseo_command_native_prompt";
-const PASEO_PI_DISCARDED_CHECKPOINT_ENTRY_TYPE = "paseo_command_discarded";
-const PASEO_PI_REWIND_ENTRY_TYPE = "paseo_rewind";
 const PASEO_PI_ENTRY_CAPTURE_MARKER = "PASEO_ENTRY_CAPTURE";
 const PASEO_PI_SUBMITTED_USER_ENTRY_MARKER = "PASEO_SUBMITTED_USER_ENTRY";
 const PASEO_PI_COMMAND_RESULT_MARKER = "PASEO_COMMAND_RESULT";
@@ -680,25 +679,8 @@ function createPiPaseoExtensionFile({
 	function emitEntryCapture(ctx, reason, requestId) {
 	  const entries = ctx.sessionManager.getEntries();
 	  const branch = ctx.sessionManager.getBranch();
-	  const excluded = new Set(entries
-	    .filter((entry) => entry.type === "custom" && (entry.customType === "${PASEO_PI_NATIVE_COMMAND_ENTRY_TYPE}" || entry.customType === "${PASEO_PI_DISCARDED_CHECKPOINT_ENTRY_TYPE}"))
-	    .map((entry) => entry.data.checkpointId));
-	  for (const entry of branch) {
-	    if (entry.type === "custom" && entry.customType === "${PASEO_PI_REWIND_ENTRY_TYPE}") {
-	      excluded.add(entry.data.targetId);
-	    }
-	  }
 	  function checkpoint(entry) {
 	    return { id: entry.id, parentId: entry.parentId ?? null, timestamp: entry.timestamp, ...entry.data };
-	  }
-	  const contextCheckpoints = [];
-	  let messageIndex = 0;
-	  for (const projected of ctx.sessionManager.buildSessionProjection().entries) {
-	    const entry = projected.sourceEntry;
-	    if (entry.type === "custom" && entry.customType === "${PASEO_PI_CHECKPOINT_ENTRY_TYPE}" && !excluded.has(entry.id)) {
-	      contextCheckpoints.push({ ...checkpoint(entry), messageIndex });
-	    }
-	    messageIndex += projected.messages.length;
 	  }
 	  ctx.ui.notify(
 	    "${PASEO_PI_ENTRY_CAPTURE_MARKER} " +
@@ -707,11 +689,8 @@ function createPiPaseoExtensionFile({
 	        requestId,
 	        // Rewind targets: rows can still show entries that a rewind or compaction left off the branch.
 	        treeEntries: toCapturedUserEntries(ctx.sessionManager.getEntries()),
-	        // The entries getMessages() replays, so the nth one is the nth replayed user message.
-	        contextEntries: toCapturedUserEntries(ctx.sessionManager.buildContextEntries()),
-	        treeCheckpoints: entries.filter((entry) => entry.type === "custom" && entry.customType === "${PASEO_PI_CHECKPOINT_ENTRY_TYPE}").map(checkpoint),
-	        contextCheckpoints,
-	        branchNodes: branch.map((entry) => ({ id: entry.id, parentId: entry.parentId ?? null, timestamp: entry.timestamp, type: entry.type, role: entry.message?.role })),
+		        treeCheckpoints: entries.filter((entry) => entry.type === "custom" && entry.customType === "${PASEO_PI_CHECKPOINT_ENTRY_TYPE}").map(checkpoint),
+		        branchNodes: branch.map((entry) => ({ id: entry.id, parentId: entry.parentId ?? null, timestamp: entry.timestamp, type: entry.type, role: entry.message?.role })),
 	      }),
 	    "info",
 	  );
@@ -1272,7 +1251,6 @@ export class PiRpcAgentSession implements AgentSession {
   currentLeafOverrideId: string | null | undefined;
   private readonly treeUserEntriesById = new Map<string, PiCapturedEntry>();
   private readonly treeCheckpointsById = new Map<string, PiCommandCheckpoint>();
-  private contextCheckpoints: PiContextCommandCheckpoint[] = [];
   private branchNodes: PiBranchNode[] = [];
   private readonly pendingOutOfBandCommands = new Set<string>();
   private readonly pendingExtensionResults = new Map<string, PendingExtensionResult>();
@@ -1586,7 +1564,7 @@ export class PiRpcAgentSession implements AgentSession {
         this.provider,
         history.messages,
         history.userEntries,
-        { commandCheckpoints: this.contextCheckpoints },
+        { commandCheckpoints: history.commandCheckpoints },
         // At most eight 2 MiB child files per replay; later cards retain their summaries.
         createPiExtensionHost(this.logger, undefined, 16 * 1024 * 1024),
         this.closeController.signal,
@@ -2358,7 +2336,6 @@ export class PiRpcAgentSession implements AgentSession {
     this.treeCheckpointsById.clear();
     for (const checkpoint of capture.data.treeCheckpoints)
       this.treeCheckpointsById.set(checkpoint.id, checkpoint);
-    this.contextCheckpoints = capture.data.contextCheckpoints;
     this.branchNodes = capture.data.branchNodes;
     if (typeof payload.requestId === "string") {
       this.resolveExtensionResult(payload.requestId, undefined);
