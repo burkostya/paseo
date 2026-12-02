@@ -1847,7 +1847,7 @@ export function NewWorkspaceScreen({
           disabled={isPending}
         />
         {composer}
-        <ProjectVcsError vcs={projectVcs} visible={effectiveIsolation === "worktree"} />
+        <ProjectVcsError vcs={projectVcs} />
       </NewWorkspaceLayout>
       {importSession.sheet}
     </FileDropZone>

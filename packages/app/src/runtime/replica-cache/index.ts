@@ -404,6 +404,7 @@ const StoredWorkspaceSchema = z.strictObject({
 });
 
 const StoredProjectSchema = z.strictObject({
+  vcsProviderId: z.string().optional(),
   forkFieldsVersion: z.literal(2).optional(),
   projectId: z.string(),
   projectKey: z.string().optional(),
@@ -958,6 +959,7 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
 function serializeProject(project: ProjectDescriptor): StoredProject {
   return {
     forkFieldsVersion: 2,
+    vcsProviderId: project.vcsProviderId,
     projectId: project.projectId,
     ...(project.projectKey ? { projectKey: project.projectKey } : {}),
     projectDisplayName: project.projectDisplayName,

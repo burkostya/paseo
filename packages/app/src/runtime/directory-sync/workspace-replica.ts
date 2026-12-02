@@ -138,6 +138,7 @@ export class WorkspaceDirectoryReplica {
       this.recordBatchWorkspaceUpsert(
         {
           ...workspace,
+          vcsProviderId: project.vcsProviderId,
           projectDisplayName: project.projectDisplayName,
           projectCustomName: project.projectCustomName,
           projectCustomIconRevision: project.projectCustomIconRevision,

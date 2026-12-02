@@ -11,6 +11,7 @@ import { withProjectOwnership } from "./project-ownership";
 
 type NewWorkspaceDaemonClient = Pick<
   InternalDaemonClient,
+  | "addProject"
   | "archivePaseoWorktree"
   | "archiveWorkspace"
   | "checkoutRefresh"

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useFetchQuery, useInfiniteFetchQuery } from "@/data/query";
 import { useTranslation } from "react-i18next";
 import {
-  getHostProjectId,
+  getHostProjectPlacement,
   getWorktreeSupportForHostProject,
   type HostProjectListItem,
 } from "@/projects/host-projects";
@@ -32,7 +32,9 @@ export function useProjectVcs(
   onSourceAttachments: (attachments: readonly AgentAttachment[]) => void,
 ) {
   const { t } = useTranslation();
-  const projectId = project ? getHostProjectId(project, serverId) : null;
+  const placement = project && getHostProjectPlacement(project, serverId);
+  const projectId = placement?.projectId ?? null;
+  const providerId = placement?.vcsProviderId;
   const feature = useHostFeatureAvailabilityMap([serverId], "vcsProjectReads").get(serverId);
   const supported = feature === true;
   const creationSupported = useHostFeature(serverId, "vcsWorkingCopySelection");
@@ -43,8 +45,8 @@ export function useProjectVcs(
   const query = useFetchQuery({
     dataShape: "value",
     staleTimeMs: 0,
-    queryKey: ["project-vcs-creation", serverId, projectId],
-    enabled: supported && connected && !!api && !!projectId,
+    queryKey: ["project-vcs-creation", serverId, projectId, providerId],
+    enabled: providerId !== "git" && supported && connected && !!api && !!projectId,
     retry: false,
     refetchOnWindowFocus: false,
     queryFn: () => {
@@ -68,8 +70,9 @@ export function useProjectVcs(
   // daemon floor advertises vcsProjectReads. Older hosts retain their Git workflow.
   const legacy =
     feature === false ||
-    snapshot?.binding.providerId === "git" ||
+    (providerId ?? snapshot?.binding.providerId) === "git" ||
     (feature === undefined &&
+      !providerId &&
       !!project &&
       getWorktreeSupportForHostProject({ project, serverId }) === "supported");
   const history = useInfiniteFetchQuery<

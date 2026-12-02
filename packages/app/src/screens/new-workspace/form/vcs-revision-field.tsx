@@ -29,18 +29,18 @@ export function useVcsRevisionField(props: Props & { visible: boolean }) {
     [props],
   );
 }
-export function ProjectVcsError({ vcs, visible }: { vcs: Props["vcs"]; visible: boolean }) {
+export function ProjectVcsError({ vcs }: { vcs: Props["vcs"] }) {
   const { t } = useTranslation();
   const retry = useCallback(() => {
     void vcs.refresh();
   }, [vcs]);
-  if (!visible || !vcs.error) return null;
+  if (vcs.legacy || !vcs.error) return null;
   return (
     <View>
       <Text accessibilityRole="alert" style={vcsStyles.error}>
         {vcs.error}
       </Text>
-      <Button onPress={retry}>{t("vcs.refresh")}</Button>
+      <Button onPress={retry}>{t("common.actions.retry")}</Button>
     </View>
   );
 }

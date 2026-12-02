@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import type { ProjectDescriptor, WorkspaceDescriptor } from "@/stores/session-store";
+import {
+  normalizeProjectDescriptor,
+  type ProjectDescriptor,
+  type WorkspaceDescriptor,
+} from "@/stores/session-store";
 import { buildWorkspaceStructureProjects, createProjectViewKey } from "./workspace-structure";
 
 function project(input: {
@@ -46,12 +50,24 @@ describe("buildWorkspaceStructureProjects", () => {
       sessions: [
         {
           serverId: "host-a",
-          projects: [project({ id: "prj_a", key, root: "/a/app" })],
+          projects: [
+            normalizeProjectDescriptor({
+              ...project({ id: "prj_a", key, root: "/a/app" }),
+              projectKey: key,
+              vcsProviderId: "git",
+            }),
+          ],
           workspaces: [workspace("ws-a", "prj_a", "/a/app")],
         },
         {
           serverId: "host-b",
-          projects: [project({ id: "prj_b", key, root: "/b/app" })],
+          projects: [
+            normalizeProjectDescriptor({
+              ...project({ id: "prj_b", key, root: "/b/app" }),
+              projectKey: key,
+              vcsProviderId: "jj",
+            }),
+          ],
           workspaces: [workspace("ws-b", "prj_b", "/b/app")],
         },
       ],
@@ -62,8 +78,18 @@ describe("buildWorkspaceStructureProjects", () => {
       viewKey: key,
       projectKey: key,
       hosts: [
-        { serverId: "host-a", projectId: "prj_a" },
-        { serverId: "host-b", projectId: "prj_b" },
+        {
+          serverId: "host-a",
+          projectId: "prj_a",
+          vcsProviderId: "git",
+          worktreeSupport: "supported",
+        },
+        {
+          serverId: "host-b",
+          projectId: "prj_b",
+          vcsProviderId: "jj",
+          worktreeSupport: "unsupported",
+        },
       ],
       workspaceKeys: ["host-a:ws-a", "host-b:ws-b"],
     });

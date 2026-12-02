@@ -3,6 +3,7 @@ import { projectDisplayNameFromProjectId } from "@/utils/project-display-name";
 import { compareNames, compareText } from "@/utils/collation";
 
 export interface WorkspaceStructureHostPlacement {
+  vcsProviderId?: string;
   serverId: string;
   projectId: string;
   iconWorkingDir: string;
@@ -169,7 +170,9 @@ function addProjectToView(input: {
     serverId,
     projectId: project.projectId,
     iconWorkingDir: project.projectRootPath,
-    worktreeSupport: project.projectKind === "git" ? "supported" : "unsupported",
+    vcsProviderId: project.vcsProviderId,
+    worktreeSupport:
+      (project.vcsProviderId ?? project.projectKind) === "git" ? "supported" : "unsupported",
     customIconRevision: project.projectCustomIconRevision,
     iconRevision: project.projectIconRevision,
   };
