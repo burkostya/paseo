@@ -7,11 +7,7 @@ import type { PluginVcsProjectSource } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useFetchQuery, useInfiniteFetchQuery } from "@/data/query";
 import { useTranslation } from "react-i18next";
-import {
-  getHostProjectPlacement,
-  getWorktreeSupportForHostProject,
-  type HostProjectListItem,
-} from "@/projects/host-projects";
+import { getHostProjectPlacement, type HostProjectListItem } from "@/projects/host-projects";
 import { createPaseoApi } from "@getpaseo/client";
 import { useHostFeature, useHostFeatureAvailabilityMap } from "@/runtime/host-features";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
@@ -22,36 +18,36 @@ import {
 } from "./isolation-model";
 import { useWorkingCopyValidator } from "@/vcs/working-copy-fields";
 
-// oxlint-disable-next-line complexity
-export function useProjectVcs(
-  serverId: string,
-  project: HostProjectListItem | null,
-  sourceDirectory: string | null,
-  pickerOpen: boolean,
-  changeRequest: ForgeSearchItem | undefined,
-  onSourceAttachments: (attachments: readonly AgentAttachment[]) => void,
-) {
-  const { t } = useTranslation();
+export function useProjectVcsRead(serverId: string, project: HostProjectListItem | null) {
   const placement = project && getHostProjectPlacement(project, serverId);
-  const projectId = placement?.projectId ?? null;
-  const providerId = placement?.vcsProviderId;
+  const {
+    projectId = null,
+    vcsProviderId: providerId,
+    worktreeSupport = "unsupported",
+  } = placement ?? {};
   const feature = useHostFeatureAvailabilityMap([serverId], "vcsProjectReads").get(serverId);
   const supported = feature === true;
-  const creationSupported = useHostFeature(serverId, "vcsWorkingCopySelection");
+  const canReadSelection = useHostFeature(serverId, "vcsProviders");
   const client = useHostRuntimeClient(serverId);
   const connected = useHostRuntimeIsConnected(serverId);
   const api = useMemo(() => (client ? createPaseoApi(client).projects.vcs : null), [client]);
-  const identity = JSON.stringify([serverId, projectId]);
   const query = useFetchQuery({
     dataShape: "value",
     staleTimeMs: 0,
-    queryKey: ["project-vcs-creation", serverId, projectId, providerId],
+    queryKey: ["project-vcs-creation", serverId, projectId, providerId, canReadSelection],
     enabled: providerId !== "git" && supported && connected && !!api && !!projectId,
     retry: false,
     refetchOnWindowFocus: false,
-    queryFn: () => {
+    queryFn: async () => {
       if (!api || !projectId) throw new Error("Choose a project");
-      return api.snapshot(projectId);
+      // A Git snapshot materializes binary patches, including every untracked file.
+      // The starting branch picker only needs to know which VCS owns this project.
+      if (!providerId && canReadSelection) {
+        const { providerId: selected } = await api.get(projectId);
+        if (!selected || selected === "git") return { providerId: selected, snapshot: null };
+      }
+      const { snapshot } = await api.snapshot(projectId);
+      return { providerId: snapshot?.binding.providerId, snapshot };
     },
   });
   const context = useMemo<ProjectVcsInput>(() => {
@@ -59,6 +55,33 @@ export function useProjectVcs(
     if (query.data) return { status: "loaded", snapshot: query.data.snapshot };
     return { status: "loading" };
   }, [query.error, query.data]);
+  // COMPAT(newWorkspaceLegacyGit): added in v0.15.2, remove after the supported
+  // daemon floor advertises vcsProjectReads. Older hosts retain their Git workflow.
+  const isGit = (providerId ?? query.data?.providerId) === "git";
+  const legacy =
+    feature === false ||
+    isGit ||
+    (feature === undefined && !providerId && worktreeSupport === "supported");
+  const supportsIsolation =
+    isGit ||
+    (legacy
+      ? worktreeSupport !== "unsupported"
+      : context.status === "loaded" && !!context.snapshot?.capabilities.includes("working-copies"));
+  return { api, connected, projectId, legacy, context, supportsIsolation, refresh: query.refetch };
+}
+
+export function useProjectVcs(
+  serverId: string,
+  read: ReturnType<typeof useProjectVcsRead>,
+  sourceDirectory: string | null,
+  pickerOpen: boolean,
+  changeRequest: ForgeSearchItem | undefined,
+  onSourceAttachments: (attachments: readonly AgentAttachment[]) => void,
+) {
+  const { t } = useTranslation();
+  const { api, connected, projectId, legacy, context } = read;
+  const creationSupported = useHostFeature(serverId, "vcsWorkingCopySelection");
+  const identity = JSON.stringify([serverId, projectId]);
   const [model] = useState(openIsolationForm);
   const state = useSyncExternalStore(model.subscribe, model.getState, model.getState);
   useEffect(() => model.apply(identity, context), [model, identity, context]);
@@ -66,15 +89,6 @@ export function useProjectVcs(
   const snapshot = context.status === "loaded" ? context.snapshot : null;
   const validate = useWorkingCopyValidator(serverId, snapshot);
   const { contribution, customSource, repositoryUrl } = useProjectContribution(serverId, snapshot);
-  // COMPAT(newWorkspaceLegacyGit): added in v0.15.2, remove after the supported
-  // daemon floor advertises vcsProjectReads. Older hosts retain their Git workflow.
-  const legacy =
-    feature === false ||
-    (providerId ?? snapshot?.binding.providerId) === "git" ||
-    (feature === undefined &&
-      !providerId &&
-      !!project &&
-      getWorktreeSupportForHostProject({ project, serverId }) === "supported");
   const history = useInfiniteFetchQuery<
     Awaited<ReturnType<NonNullable<typeof api>["history"]>>,
     string | undefined
@@ -142,13 +156,12 @@ export function useProjectVcs(
     composerRemoteUrl: legacy ? undefined : repositoryUrl,
     checkoutCwd: legacy ? (sourceDirectory ?? "") : "",
     copyLabel: legacy ? undefined : t("newWorkspace.isolation.workingCopy"),
-    support: projectIsolationSupport(context, legacy, project, serverId),
     revision,
     revisions,
     history,
     error: context.status === "error" ? context.message : null,
     select: model.select,
-    refresh: query.refetch,
+    refresh: read.refresh,
     source: () => {
       if (!connected) throw new Error("Host is disconnected");
       if (!creationSupported) throw new Error("Update the host to create VCS working copies");
@@ -162,18 +175,6 @@ export function useProjectVcs(
       return source;
     },
   };
-}
-
-function projectIsolationSupport(
-  context: ProjectVcsInput,
-  legacy: boolean,
-  project: HostProjectListItem | null,
-  serverId: string,
-): "unknown" | "supported" | "unsupported" {
-  if (!project) return "unsupported";
-  if (legacy) return getWorktreeSupportForHostProject({ project, serverId });
-  if (context.status !== "loaded") return "unknown";
-  return context.snapshot?.capabilities.includes("working-copies") ? "supported" : "unsupported";
 }
 
 function visibleState(

@@ -83,14 +83,17 @@ interface WorkspaceStatusGroupEvent {
   at: number;
 }
 
-async function failFirstProjectSnapshot(page: import("@playwright/test").Page, projectId: string) {
+async function failFirstProjectProviderRead(
+  page: import("@playwright/test").Page,
+  projectId: string,
+) {
   const frames = await loadSessionMessageReaders();
   let attempts = 0;
   await page.routeWebSocket(daemonWsRoutePattern(), (browser) => {
     const server = browser.connectToServer();
     browser.onMessage((frame) => {
       const message = frames.client(frame);
-      if (message?.type === "vcs.project.snapshot.get.request" && message.projectId === projectId) {
+      if (message?.type === "vcs.project.get.request" && message.projectId === projectId) {
         attempts++;
         if (attempts === 1) {
           browser.send(
@@ -112,6 +115,34 @@ async function failFirstProjectSnapshot(page: import("@playwright/test").Page, p
     });
   });
   return () => attempts;
+}
+
+async function omitProjectProvider(page: import("@playwright/test").Page, projectId: string) {
+  const frames = await loadSessionMessageReaders();
+  const requests: string[] = [];
+  await page.routeWebSocket(daemonWsRoutePattern(), (browser) => {
+    const server = browser.connectToServer();
+    server.onMessage((frame) => {
+      if (!frame.toString().includes('"vcsProviderId"')) {
+        browser.send(frame);
+        return;
+      }
+      const payload = JSON.parse(frame.toString(), (_key, value) => {
+        if (value?.projectId === projectId && value.projectKind) {
+          delete value.vcsProviderId;
+        }
+        return value;
+      });
+      browser.send(JSON.stringify(payload));
+    });
+    browser.onMessage((frame) => {
+      const message = frames.client(frame);
+      if (message && "projectId" in message && message.projectId === projectId)
+        requests.push(message.type);
+      server.send(frame);
+    });
+  });
+  return requests;
 }
 
 async function switchSidebarToStatusGrouping(page: import("@playwright/test").Page) {
@@ -739,7 +770,7 @@ test.describe("New workspace flow", () => {
       const added = await client.addProject(directory.path);
       if (!added.project) throw new Error(added.error ?? "Missing project");
       projectId = added.project.projectId;
-      const attempts = await failFirstProjectSnapshot(page, projectId);
+      const attempts = await failFirstProjectProviderRead(page, projectId);
       await page.goto(
         buildNewWorkspaceRoute({
           serverId: getServerId(),
@@ -759,66 +790,78 @@ test.describe("New workspace flow", () => {
     }
   });
 
-  test("selected branch becomes the base of a new workspace worktree", async ({ page }) => {
-    const serverId = getServerId();
+  for (const provider of ["advertised", "omitted"] as const) {
+    test(`selected branch becomes the base of a new workspace worktree (provider ${provider})`, async ({
+      page,
+    }) => {
+      const serverId = getServerId();
 
-    const tempRepo = await createTempGitRepo("new-workspace-ref-", {
-      branches: ["main", "dev"],
+      const tempRepo = await createTempGitRepo("new-workspace-ref-", {
+        branches: ["main", "dev"],
+      });
+
+      try {
+        const openedProject = await openProjectViaDaemon(client, tempRepo.path);
+        localWorkspaceIds.add(openedProject.workspaceId);
+
+        const requests =
+          provider === "omitted" ? await omitProjectProvider(page, openedProject.projectId) : null;
+        if (!requests) {
+          const gate = await installDaemonWebSocketGate(page);
+          gate.holdNextServerMessage("vcs.project.snapshot.get.response");
+        }
+        await gotoAppShell(page);
+        await waitForSidebarHydration(page);
+
+        await switchWorkspaceViaSidebar({
+          page,
+          serverId,
+          workspaceId: openedProject.workspaceId,
+        });
+        await expectWorkspaceHeader(page, {
+          title: openedProject.workspaceName,
+          subtitle: openedProject.projectDisplayName,
+        });
+
+        await openNewWorkspaceComposer(page, {
+          projectKey: openedProject.projectKey,
+          projectDisplayName: openedProject.projectDisplayName,
+        });
+        await selectWorkspaceIsolation(page, "worktree");
+        await openStartingRefPicker(page);
+        await selectBranchInPicker(page, "dev");
+        if (requests) {
+          expect(requests).toContain("vcs.project.get.request");
+          expect(requests).not.toContain("vcs.project.snapshot.get.request");
+        }
+
+        const createButton = page
+          .getByTestId("message-input-root")
+          .getByRole("button", { name: "Create" });
+        await expect(createButton).toBeVisible({ timeout: 30_000 });
+        await createButton.click();
+
+        const createdWorkspace = await assertNewWorkspaceSidebarAndHeader(page, {
+          serverId,
+          client,
+          previousWorkspaceId: openedProject.workspaceId,
+          projectDisplayName: openedProject.projectDisplayName,
+        });
+        createdWorktreeDirectories.add(createdWorkspace.workspaceDirectory);
+
+        expect(existsSync(createdWorkspace.workspaceDirectory)).toBe(true);
+
+        const branchInfo = await readWorktreeBranchInfo({
+          worktreePath: createdWorkspace.workspaceDirectory,
+        });
+        expect(branchInfo.currentBranch).toBe(path.basename(createdWorkspace.workspaceDirectory));
+        expect(branchInfo.hasAncestor(tempRepo.branchHeads.main)).toBe(true);
+        expect(branchInfo.hasAncestor(tempRepo.branchHeads.dev)).toBe(true);
+      } finally {
+        await tempRepo.cleanup();
+      }
     });
-
-    try {
-      const openedProject = await openProjectViaDaemon(client, tempRepo.path);
-      localWorkspaceIds.add(openedProject.workspaceId);
-
-      const gate = await installDaemonWebSocketGate(page);
-      gate.holdNextServerMessage("vcs.project.snapshot.get.response");
-      await gotoAppShell(page);
-      await waitForSidebarHydration(page);
-
-      await switchWorkspaceViaSidebar({
-        page,
-        serverId,
-        workspaceId: openedProject.workspaceId,
-      });
-      await expectWorkspaceHeader(page, {
-        title: openedProject.workspaceName,
-        subtitle: openedProject.projectDisplayName,
-      });
-
-      await openNewWorkspaceComposer(page, {
-        projectKey: openedProject.projectKey,
-        projectDisplayName: openedProject.projectDisplayName,
-      });
-      await selectWorkspaceIsolation(page, "worktree");
-      await openStartingRefPicker(page);
-      await selectBranchInPicker(page, "dev");
-
-      const createButton = page
-        .getByTestId("message-input-root")
-        .getByRole("button", { name: "Create" });
-      await expect(createButton).toBeVisible({ timeout: 30_000 });
-      await createButton.click();
-
-      const createdWorkspace = await assertNewWorkspaceSidebarAndHeader(page, {
-        serverId,
-        client,
-        previousWorkspaceId: openedProject.workspaceId,
-        projectDisplayName: openedProject.projectDisplayName,
-      });
-      createdWorktreeDirectories.add(createdWorkspace.workspaceDirectory);
-
-      expect(existsSync(createdWorkspace.workspaceDirectory)).toBe(true);
-
-      const branchInfo = await readWorktreeBranchInfo({
-        worktreePath: createdWorkspace.workspaceDirectory,
-      });
-      expect(branchInfo.currentBranch).toBe(path.basename(createdWorkspace.workspaceDirectory));
-      expect(branchInfo.hasAncestor(tempRepo.branchHeads.main)).toBe(true);
-      expect(branchInfo.hasAncestor(tempRepo.branchHeads.dev)).toBe(true);
-    } finally {
-      await tempRepo.cleanup();
-    }
-  });
+  }
 
   // The starting ref the daemon actually cuts from is the thing that broke: the picker said
   // one ref and the worktree was created from another. Every assertion here reads the

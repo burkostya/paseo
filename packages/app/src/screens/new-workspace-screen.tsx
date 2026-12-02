@@ -67,7 +67,6 @@ import type { CreateAgentInitialValues } from "@/hooks/use-agent-form-state";
 import { toErrorMessage } from "@/utils/error-messages";
 import {
   getHostProjectId,
-  getWorktreeSupportForHostProject,
   hostProjectFromRoute,
   hostProjectFromWorkspace,
   resolveHostProjectCandidate,
@@ -128,7 +127,7 @@ import {
   type ExistingWorktree,
 } from "./new-workspace/existing-worktrees";
 
-import { useProjectVcs } from "./new-workspace/use-project-vcs";
+import { useProjectVcs, useProjectVcsRead } from "./new-workspace/use-project-vcs";
 import {
   useVcsRevisionField,
   ProjectVcsError,
@@ -1141,16 +1140,13 @@ export function NewWorkspaceScreen({
     cwd: selectedSourceDirectory,
     enabled: supportsWorktreeList && isConnected,
   });
-  const {
-    setup,
-    pluginProject,
-    canCreateWorktree: canCreateGitWorktree,
-    isPending,
-  } = usePluginSetup({
+  const vcsRead = useProjectVcsRead(selectedServerId, selectedProject);
+  const canCreateWorktree = supportsWorkspaceMultiplicity && vcsRead.supportsIsolation;
+  const { setup, pluginProject, isPending } = usePluginSetup({
     serverId: selectedServerId,
     project: selectedProject,
     worktrees: projectWorktrees,
-    supportsMultiplicity: supportsWorkspaceMultiplicity,
+    canCreateWorktree,
     pendingAction,
     isDraftHandoffActive,
     updatePreferences: updateFormPreferences,
@@ -1218,15 +1214,12 @@ export function NewWorkspaceScreen({
   );
   const projectVcs = useProjectVcs(
     selectedServerId,
-    selectedProject,
+    vcsRead,
     selectedSourceDirectory,
     pickerOpen,
     sourceChangeRequest(selectedItem),
     onSourceAttachments,
   );
-  const canCreateWorktree = projectVcs.legacy
-    ? canCreateGitWorktree
-    : supportsWorkspaceMultiplicity && projectVcs.support === "supported";
   const existingWorktrees = useExistingWorktrees(projectVcs.legacy ? projectWorktrees : []);
 
   const { status: checkoutStatus } = useCheckoutStatusQuery({
@@ -1862,7 +1855,7 @@ function usePluginSetup(input: {
   serverId: string;
   project: Parameters<typeof getHostProjectId>[0] | null;
   worktrees: SetupInputs["worktrees"];
-  supportsMultiplicity: boolean;
+  canCreateWorktree: boolean;
   pendingAction: Parameters<typeof isNewWorkspacePending>[0]["pendingAction"];
   isDraftHandoffActive: boolean;
   updatePreferences: ReturnType<typeof useFormPreferences>["updatePreferences"];
@@ -1872,16 +1865,12 @@ function usePluginSetup(input: {
     serverId,
     project,
     worktrees,
-    supportsMultiplicity,
+    canCreateWorktree,
     pendingAction,
     isDraftHandoffActive,
     updatePreferences,
     setAttachments,
   } = input;
-  const worktreeSupport = project
-    ? getWorktreeSupportForHostProject({ project, serverId })
-    : "unsupported";
-  const canCreateWorktree = supportsMultiplicity && worktreeSupport !== "unsupported";
   const locked = isNewWorkspacePending({ pendingAction, isDraftHandoffActive });
   const supportsMetadata = useHostFeature(serverId, "entityMetadata");
   const projectId = project ? getHostProjectId(project, serverId) : null;
@@ -1910,7 +1899,7 @@ function usePluginSetup(input: {
     }),
   );
   useLayoutEffect(() => setup.syncInputs(inputs));
-  return { setup, pluginProject, canCreateWorktree, isPending: locked };
+  return { setup, pluginProject, isPending: locked };
 }
 
 /** Terminal and chat launches edit in separate sessions; the screen follows the mounted one. */
