@@ -2,6 +2,8 @@ import { test, expect, type Page } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { openAgentRoute } from "../support/helpers/mock-agent";
+import { openSidebarDisplayPage } from "../support/helpers/sidebar";
+import { switchWorkspaceViaSidebar } from "../support/helpers/workspace-ui";
 import { getServerId } from "../support/helpers/server-id";
 import { installDaemonWebSocketGate } from "../support/helpers/daemon-websocket-gate";
 
@@ -132,6 +134,8 @@ test.describe("Sidebar workspace rename", () => {
     try {
       await page.setViewportSize({ width: 1280, height: 800 });
       await gotoAppShell(page);
+      await openSidebarDisplayPage(page, "sidebar-display-grouping");
+      await page.getByTestId("sidebar-grouping-project").click();
       const row = page.getByTestId(workspaceRowTestId(workspace.workspaceId));
       const input = page.getByTestId(workspaceRenameInputTestId(workspace.workspaceId));
 
@@ -153,6 +157,15 @@ test.describe("Sidebar workspace rename", () => {
       await page.mouse.click(900, 700);
       await expect(input).toHaveCount(0, { timeout: 15_000 });
       await expect(row).toContainText("Saved on blur");
+      await row.hover();
+      await expect(
+        page.getByTestId(`sidebar-workspace-kebab-${getServerId()}:${workspace.workspaceId}`),
+      ).toBeVisible();
+      await switchWorkspaceViaSidebar({
+        page,
+        serverId: getServerId(),
+        workspaceId: workspace.workspaceId,
+      });
     } finally {
       await workspace.cleanup();
     }

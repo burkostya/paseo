@@ -129,7 +129,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   shortcutNumber = null,
   showShortcutBadge = false,
   reserveIdleStatusIndicatorSpace = true,
-  titleEditor = null,
+  titleEditor,
   children,
   hasChildren = false,
   expanded = true,
@@ -153,7 +153,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   /** Keep the empty leading slot when the workspace has no active status. */
   reserveIdleStatusIndicatorSpace?: boolean;
   /** Takes the title's place, in a box exactly one title line tall, while renaming in place. */
-  titleEditor?: ReactNode;
+  titleEditor: ReactNode;
   children?: ReactNode;
   hasChildren?: boolean;
   expanded?: boolean;

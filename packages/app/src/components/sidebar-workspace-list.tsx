@@ -1326,6 +1326,7 @@ function WorkspaceRowInner({
                 shortcutNumber={shortcutNumber}
                 showShortcutBadge={showShortcutBadge}
                 reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
+                titleEditor={titleEditor}
                 hasChildren={hasChildren}
                 expanded={expanded}
                 onToggleCollapsed={onToggleCollapsed}
