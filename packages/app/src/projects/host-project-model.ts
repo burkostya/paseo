@@ -64,7 +64,7 @@ export function hostProjectFromWorkspace(input: {
   if (!iconWorkingDir) {
     return null;
   }
-  const canCreate = canCreateWorktreeForProjectKind(input.workspace.projectKind);
+  const canCreate = (input.workspace.vcsProviderId ?? input.workspace.projectKind) === "git";
   return {
     viewKey: createProjectViewKey({
       kind: "placement",
@@ -80,6 +80,7 @@ export function hostProjectFromWorkspace(input: {
         serverId: input.serverId,
         projectId: input.workspace.projectId,
         iconWorkingDir,
+        vcsProviderId: input.workspace.vcsProviderId,
         worktreeSupport: canCreate ? "supported" : "unsupported",
         customIconRevision: input.workspace.projectCustomIconRevision,
       },
@@ -92,7 +93,7 @@ function projectCanCreateWorktree(project: HostProjectListItem): boolean {
   return project.hosts.some((host) => host.worktreeSupport !== "unsupported");
 }
 
-function getHostProjectPlacement(
+export function getHostProjectPlacement(
   project: HostProjectListItem,
   serverId: string,
 ): WorkspaceStructureHostPlacement | null {

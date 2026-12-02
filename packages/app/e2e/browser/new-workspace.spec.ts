@@ -2,7 +2,7 @@ import { execSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
-import { buildHostWorkspaceRoute } from "@/utils/host-routes";
+import { buildHostWorkspaceRoute, buildNewWorkspaceRoute } from "@/utils/host-routes";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import {
@@ -21,6 +21,7 @@ import {
   expectStartingRefPickerTriggerPr,
   fillNewWorkspaceDraft,
   openGlobalNewWorkspaceComposer,
+  loadSessionMessageReaders,
   openBranchPicker,
   openNewWorkspaceComposer,
   openProjectViaDaemon,
@@ -39,6 +40,7 @@ import {
 } from "../support/helpers/new-workspace";
 import {
   commitLocalOnly,
+  createTempDirectory,
   createTempGitRepo,
   readRepoRef,
   readWorktreeBaseMetadata,
@@ -54,7 +56,8 @@ import {
 } from "../support/helpers/github-fixtures";
 import { getServerId } from "../support/helpers/server-id";
 import { openProjectContextMenu, selectSidebarStatusGrouping } from "../support/helpers/sidebar";
-import { getE2EDaemonPort } from "../support/helpers/daemon-port";
+import { installDaemonWebSocketGate } from "../support/helpers/daemon-websocket-gate";
+import { daemonWsRoutePattern, getE2EDaemonPort } from "../support/helpers/daemon-port";
 import { expectAddProjectTab } from "../support/helpers/add-project-flow";
 import { seedSavedSettingsHosts } from "../support/helpers/settings";
 import {
@@ -78,6 +81,37 @@ interface WorkspaceStatusGroupEvent {
   indicatorTestId: string | null;
   label: string;
   at: number;
+}
+
+async function failFirstProjectSnapshot(page: import("@playwright/test").Page, projectId: string) {
+  const frames = await loadSessionMessageReaders();
+  let attempts = 0;
+  await page.routeWebSocket(daemonWsRoutePattern(), (browser) => {
+    const server = browser.connectToServer();
+    browser.onMessage((frame) => {
+      const message = frames.client(frame);
+      if (message?.type === "vcs.project.snapshot.get.request" && message.projectId === projectId) {
+        attempts++;
+        if (attempts === 1) {
+          browser.send(
+            JSON.stringify({
+              type: "session",
+              message: {
+                type: "rpc_error",
+                payload: {
+                  requestId: message.requestId,
+                  error: "Provider unavailable",
+                },
+              },
+            }),
+          );
+          return;
+        }
+      }
+      server.send(frame);
+    });
+  });
+  return () => attempts;
 }
 
 async function switchSidebarToStatusGrouping(page: import("@playwright/test").Page) {
@@ -696,6 +730,35 @@ test.describe("New workspace flow", () => {
     }
   });
 
+  test("retries provider detection for a directory before isolation is available", async ({
+    page,
+  }) => {
+    const directory = await createTempDirectory();
+    let projectId: string | undefined;
+    try {
+      const added = await client.addProject(directory.path);
+      if (!added.project) throw new Error(added.error ?? "Missing project");
+      projectId = added.project.projectId;
+      const attempts = await failFirstProjectSnapshot(page, projectId);
+      await page.goto(
+        buildNewWorkspaceRoute({
+          serverId: getServerId(),
+          projectId,
+          sourceDirectory: directory.path,
+        }),
+      );
+      await expect(page.getByText("Provider unavailable", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await expect.poll(attempts).toBe(2);
+      await expect(page.getByText("Provider unavailable", { exact: true })).toHaveCount(0);
+      await expect(page.getByTestId("workspace-create-isolation-trigger")).toHaveCount(0);
+      await expect(page.getByTestId("new-workspace-ref-picker-trigger")).toHaveCount(0);
+    } finally {
+      if (projectId) await client.removeProject(projectId);
+      await directory.cleanup();
+    }
+  });
+
   test("selected branch becomes the base of a new workspace worktree", async ({ page }) => {
     const serverId = getServerId();
 
@@ -707,6 +770,8 @@ test.describe("New workspace flow", () => {
       const openedProject = await openProjectViaDaemon(client, tempRepo.path);
       localWorkspaceIds.add(openedProject.workspaceId);
 
+      const gate = await installDaemonWebSocketGate(page);
+      gate.holdNextServerMessage("vcs.project.snapshot.get.response");
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
 

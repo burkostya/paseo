@@ -230,6 +230,7 @@ export function normalizeWorkspaceDescriptor(
 }
 
 export interface ProjectDescriptor {
+  vcsProviderId?: string;
   diffComparison?: WorkspaceProjectDescriptorPayload["diffComparison"];
   diffComparisonV2?: WorkspaceProjectDescriptorPayload["diffComparisonV2"];
   projectId: string;
@@ -246,6 +247,7 @@ export function normalizeProjectDescriptor(
   payload: WorkspaceProjectDescriptorPayload,
 ): ProjectDescriptor {
   return {
+    vcsProviderId: payload.vcsProviderId,
     projectId: payload.projectId,
     projectKey: payload.projectKey ?? null,
     projectDisplayName: payload.projectDisplayName,

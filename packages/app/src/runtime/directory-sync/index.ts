@@ -1171,6 +1171,7 @@ function legacyProjectDescriptorFromWorkspace(workspace: WorkspaceDescriptor): P
   return {
     projectId: workspace.projectId,
     projectKey: null,
+    vcsProviderId: workspace.vcsProviderId,
     projectDisplayName: workspace.projectDisplayName,
     projectCustomName: workspace.projectCustomName ?? null,
     projectRootPath: workspace.projectRootPath,
