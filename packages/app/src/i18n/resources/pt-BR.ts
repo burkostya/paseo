@@ -2296,6 +2296,7 @@ export const ptBR: TranslationResources = {
         builtin: {
           owner: "Paseo",
           markdown: "Markdown",
+          mermaid: "Mermaid",
           html: "HTML",
           image: "Imagem",
           source: "Fonte",

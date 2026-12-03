@@ -2231,6 +2231,7 @@ export const zhCN: TranslationResources = {
         builtin: {
           owner: "Paseo",
           markdown: "Markdown",
+          mermaid: "Mermaid",
           html: "HTML",
           image: "图片",
           source: "源代码",

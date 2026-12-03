@@ -27,6 +27,7 @@ function panelId(file: FilePanelFile, candidates: readonly FilePanelCandidate[] 
 describe("built-in file panels", () => {
   it("opens each rendered extension with its panel alone, never with Source beside it", () => {
     expect(candidateIds(textFile("README.md"))).toEqual(["builtin:markdown"]);
+    expect(candidateIds(textFile("docs/diagram.MMD"))).toEqual(["builtin:mermaid"]);
     expect(candidateIds(textFile("plan.html"))).toEqual(["builtin:html"]);
     expect(panelId(textFile("notes.markdown"))).toBe("builtin:markdown");
     expect(panelId(textFile("plan.html"))).toBe("builtin:html");

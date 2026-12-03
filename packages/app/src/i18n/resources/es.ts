@@ -2314,6 +2314,7 @@ export const es: TranslationResources = {
         builtin: {
           owner: "Paseo",
           markdown: "Markdown",
+          mermaid: "Mermaid",
           html: "HTML",
           image: "Imagen",
           source: "Código fuente",

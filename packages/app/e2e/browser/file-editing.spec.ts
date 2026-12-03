@@ -869,6 +869,29 @@ test.describe("CodeMirror workspace file editing", () => {
     }
   });
 
+  test("opens a standalone Mermaid file in Preview and keeps its source editable", async ({
+    page,
+    withWorkspace,
+  }) => {
+    const workspace = await withWorkspace({ prefix: "file-mmd-" });
+    const source = 'flowchart LR\n A["Draft"] --> B["Review"]\n';
+    await writeFile(path.join(workspace.repoPath, "diagram.mmd"), source, "utf8");
+    await workspace.navigateTo();
+    await openWorkspaceFile(page, "diagram.mmd");
+
+    const preview = page.getByTestId("mermaid-viewport");
+    const diagram = preview.locator("iframe").contentFrame().locator("#diagram svg");
+    await expect(diagram).toBeVisible();
+    await expect(diagram).toContainText("Review");
+
+    await selectFileView(page, "Source");
+    await expect(editor(page)).toContainText("flowchart LR");
+    await replaceEditorText(page, source.replace("Review", "Published"));
+    await selectFileView(page, "Preview");
+    await expect(diagram).toBeVisible();
+    await expect(diagram).toContainText("Published");
+  });
+
   test("renders local relative images inside Markdown preview", async ({ page, withWorkspace }) => {
     test.setTimeout(90_000);
     const workspace = await withWorkspace({ prefix: "file-md-relative-image-" });
