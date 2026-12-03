@@ -2554,6 +2554,7 @@ export const ko: TranslationResources = {
         builtin: {
           owner: "Paseo",
           markdown: "Markdown",
+          mermaid: "Mermaid",
           html: "HTML",
           image: "이미지",
           source: "소스",

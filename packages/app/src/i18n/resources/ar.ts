@@ -2541,6 +2541,7 @@ export const ar: TranslationResources = {
         builtin: {
           owner: "Paseo",
           markdown: "Markdown",
+          mermaid: "Mermaid",
           html: "HTML",
           image: "صورة",
           source: "المصدر",

@@ -5,6 +5,7 @@ import { parseFilePanelSelectorKey } from "../resolve";
 
 const BUILTIN_PRESENTATION = {
   "builtin:markdown": { title: "markdown", icon: "FileText" },
+  "builtin:mermaid": { title: "mermaid", icon: "Workflow" },
   "builtin:html": { title: "html", icon: "FileCode" },
   "builtin:image": { title: "image", icon: "Image" },
   "builtin:source": { title: "source", icon: "Code" },

@@ -2548,6 +2548,7 @@ export const ja: TranslationResources = {
         builtin: {
           owner: "Paseo",
           markdown: "Markdown",
+          mermaid: "Mermaid",
           html: "HTML",
           image: "画像",
           source: "ソース",

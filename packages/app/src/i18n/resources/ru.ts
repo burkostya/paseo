@@ -2667,6 +2667,7 @@ export const ru: TranslationResources = {
         builtin: {
           owner: "Paseo",
           markdown: "Markdown",
+          mermaid: "Mermaid",
           html: "HTML",
           image: "Изображение",
           source: "Исходный текст",

@@ -8,6 +8,12 @@ const renderingPanels = [
     fileKind: "text",
   },
   {
+    id: "builtin:mermaid",
+    builtin: true,
+    files: { extensions: ["mmd"] },
+    fileKind: "text",
+  },
+  {
     id: "builtin:html",
     builtin: true,
     files: { extensions: ["html", "htm"] },

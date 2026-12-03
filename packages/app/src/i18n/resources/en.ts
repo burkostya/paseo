@@ -2650,6 +2650,7 @@ export const en = {
         builtin: {
           owner: "Paseo",
           markdown: "Markdown",
+          mermaid: "Mermaid",
           html: "HTML",
           image: "Image",
           source: "Source",

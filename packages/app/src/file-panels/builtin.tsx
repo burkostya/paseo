@@ -3,6 +3,7 @@ import type { BuiltinFilePanelProps } from "./panels";
 import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { MermaidFence } from "@/components/markdown/fence/mermaid";
 import { ZoomableImage } from "@/components/zoomable-viewport/image";
 import { useSessionStore } from "@/stores/session-store";
 import { FileHtmlPreview } from "./html-preview";
@@ -19,6 +20,10 @@ function SourcePanel(props: BuiltinFilePanelProps) {
 /** Markdown: the text file panel with the rendered document as its Preview. */
 function MarkdownPanel(props: BuiltinFilePanelProps) {
   return <TextFilePanel {...props} preview={MarkdownPreview} />;
+}
+
+function MermaidPanel(props: PluginFilePanelProps) {
+  return <TextFilePanel {...props} preview={MermaidPreview} />;
 }
 
 /** HTML: the text file panel with the sandboxed page as its Preview. */
@@ -50,6 +55,14 @@ function MarkdownPreview({ text, params, workspaceId, host }: TextFilePreviewPro
   );
 }
 
+function MermaidPreview({ text }: TextFilePreviewProps) {
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.diagramContent}>
+      <MermaidFence code={text} />
+    </ScrollView>
+  );
+}
+
 /** The page owns its scrolling, so there is no ScrollView around it. */
 function HtmlPreview({ text }: TextFilePreviewProps) {
   return (
@@ -76,6 +89,7 @@ function FilePanelError({ message }: { message: string }) {
 
 const components = {
   "builtin:markdown": MarkdownPanel,
+  "builtin:mermaid": MermaidPanel,
   "builtin:html": HtmlPanel,
   "builtin:image": ImagePanel,
   "builtin:source": SourcePanel,
@@ -91,6 +105,7 @@ export function BuiltinFilePanelView({
 
 const styles = StyleSheet.create((theme) => ({
   container: { flex: 1, minHeight: 0 },
+  diagramContent: { padding: theme.spacing[4] },
   centerState: {
     flex: 1,
     alignItems: "center",
