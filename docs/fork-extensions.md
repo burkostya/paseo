@@ -1,6 +1,6 @@
 # Fork extensions
 
-This fork is based on upstream `v0.19.3` (`18371323bb4e1293dd39a99349ffbe973b7db441`).
+This fork is based on upstream `v0.21.3` (`78ce8ef31e010c3aaa8045b946b644d2a57e6db1`).
 The following extensions build on that release.
 
 | Extension                  | What the fork keeps                                                                                                                                                                              | Remove when upstream provides                                                                                  |
