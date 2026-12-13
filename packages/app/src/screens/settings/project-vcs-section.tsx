@@ -1,6 +1,7 @@
 import { useFetchQuery } from "@/data/query";
 import { useCallback, useMemo } from "react";
 import { Text } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
 import { useFocusEffect } from "expo-router/react-navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -9,7 +10,6 @@ import { SettingsCard, SettingsRow, SettingsSection, SettingsSelect } from "@/co
 import { Button } from "@/components/ui/button";
 import { useHostFeature } from "@/runtime/host-features";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
-import { settingsStyles } from "@/styles/settings";
 
 interface Props {
   client: DaemonClient;
@@ -115,7 +115,7 @@ function ProjectVcsSettings({ client, serverId, projectId }: Props) {
             {t("settings.project.vcs.retry")}
           </Button>
         ) : (
-          <Text style={settingsStyles.rowHint}>
+          <Text style={styles.rowHint}>
             {connected ? t("settings.project.vcs.loading") : t("settings.project.vcs.offline")}
           </Text>
         )}
@@ -140,3 +140,11 @@ function ProjectVcsSettings({ client, serverId, projectId }: Props) {
     </SettingsSection>
   );
 }
+
+const styles = StyleSheet.create((theme) => ({
+  rowHint: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    marginTop: theme.spacing[1],
+  },
+}));

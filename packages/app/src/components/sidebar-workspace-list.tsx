@@ -43,7 +43,7 @@ import {
   useSidebarWorkspaceHighlightEnabled,
 } from "@/components/sidebar/sidebar-selected-workspace";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { density, densityIconBox, densityIconProps } from "@/styles/density";
+import { density } from "@/styles/density";
 import { SPACING, type Theme } from "@/styles/theme";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { getSidebarRowBackdrop } from "@/components/sidebar/sidebar-row-backdrop";
@@ -56,7 +56,11 @@ import Plus from "lucide-react-native/icons/plus";
 import Trash2 from "lucide-react-native/icons/trash";
 import { DraggableList, type DraggableRenderItemInfo } from "./draggable-list";
 import type { DraggableListDragHandleProps } from "./draggable-list.types";
-import { useHosts, useHostRuntimeConnectionStatus } from "@/runtime/host-runtime";
+import {
+  getHostRuntimeStore,
+  useHosts,
+  useHostRuntimeConnectionStatus,
+} from "@/runtime/host-runtime";
 import type { PinnedSidebarGroups } from "@/hooks/use-sidebar-pins";
 import {
   useSidebarWorkspacePinController,
@@ -831,6 +835,7 @@ function NewWorkspaceGhostRow({
   );
 }
 
+// oxlint-disable-next-line complexity
 function ProjectHeaderRow({
   project,
   displayName,
@@ -1542,6 +1547,7 @@ function WorkspaceRowItem({
   );
 }
 
+// oxlint-disable-next-line complexity
 function areRowItemSharedPropsEqual(
   previous: Omit<WorkspaceRowItemProps, "workspaceEntry">,
   next: Omit<WorkspaceRowItemProps, "workspaceEntry">,
@@ -2194,7 +2200,11 @@ function ProjectBlock({
         testID={`sidebar-workspace-list-${project.viewKey}`}
         style={styles.workspaceListContainer}
       >
-        {renderWorkspaceRow(leadingWorkspace)}
+        {renderWorkspaceRow(leadingWorkspace.workspace, {
+          depth: leadingWorkspace.depth,
+          hasChildren: leadingWorkspace.hasChildren,
+          expanded: leadingWorkspace.expanded,
+        })}
       </View>
     ) : null;
   } else {
@@ -2730,6 +2740,9 @@ function ProjectModeList({
   );
   const workspacesCollapsed = useSidebarCollapsedSectionsStore(
     (state) => state.collapsedWorkspaces,
+  );
+  const setProjectCollapsed = useSidebarCollapsedSectionsStore(
+    (state) => state.setProjectCollapsed,
   );
 
   const manualSort = useSidebarViewStore((state) => state.workspaceSort === "manual");

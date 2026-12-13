@@ -36,6 +36,20 @@ export type WorkspaceRouteState =
  */
 export type WorkspaceLoadingSource = "cache" | "connection" | "workspace";
 
+/**
+ * COMPAT(workspaceHierarchy): the fork keeps the archived route on screen while a recovery is
+ * mid-flight (unarchiving) or ended in a partial failure the route view still reports.
+ */
+function isRecoveryArchivedRoute(
+  recovery: WorkspaceRecoveryModel,
+): recovery is Extract<WorkspaceRecoveryModel, { kind: "recoverable" }> {
+  return (
+    recovery.kind === "recoverable" &&
+    (recovery.phase === "unarchiving" ||
+      (recovery.phase === "failed" && recovery.failedWorkspaceIds.length > 0))
+  );
+}
+
 export function resolveWorkspaceRouteState(input: {
   hostName: string;
   connectionStatus: HostRuntimeConnectionStatus;
@@ -52,11 +66,7 @@ export function resolveWorkspaceRouteState(input: {
   const helloRejection = input.helloRejection ?? null;
   if (input.workspace) {
     if (input.connectionStatus === "online") {
-      if (
-        input.recovery.kind === "recoverable" &&
-        (input.recovery.phase === "unarchiving" ||
-          (input.recovery.phase === "failed" && input.recovery.failedWorkspaceIds.length > 0))
-      ) {
+      if (isRecoveryArchivedRoute(input.recovery)) {
         return { kind: "archived", hostName: input.hostName, recovery: input.recovery };
       }
       return { kind: "ready" };

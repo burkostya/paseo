@@ -4899,7 +4899,9 @@ describe("VCS include copying", () => {
   it("preserves existing and tracked destinations, copies selected file links, and rejects a linked destination directory", async () => {
     const { execCommand } = await import("@getpaseo/plugin/server");
     const { gitProvider } = await import("../../../../../plugins/git-vcs/server/provider.js");
-    const { copyWorktreeIncludes } =
+    // COMPAT(pluggableVcsProviders): the options object below feeds the provider-based copy
+    // seam; the positional git-based copyWorktreeIncludes is a different mechanism.
+    const { copyProviderWorktreeIncludes } =
       await import("../../../../../plugins/worktree-include/server/copy.js");
     const root = await mkdtemp(path.join(tmpdir(), "paseo-copy-local-files-"));
     temporaryDirectories.push(root);
@@ -4938,7 +4940,7 @@ describe("VCS include copying", () => {
         ) => listLocalFiles(binding, query, context),
       },
     };
-    expect(await copyWorktreeIncludes(options)).toEqual({
+    expect(await copyProviderWorktreeIncludes(options)).toEqual({
       kind: "copied",
       copied: ["link.env"],
       skipped: ["existing.env", "tracked.env"],
@@ -4951,7 +4953,7 @@ describe("VCS include copying", () => {
     await mkdir(path.join(source, "config"));
     await writeFile(path.join(source, "config", "app.env"), "local");
     await symlink(outside, path.join(target, "config"));
-    await expect(copyWorktreeIncludes(options)).rejects.toThrow(
+    await expect(copyProviderWorktreeIncludes(options)).rejects.toThrow(
       "Local file destination is not a directory",
     );
     await expect(readFile(path.join(outside, "app.env"))).rejects.toMatchObject({ code: "ENOENT" });

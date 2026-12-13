@@ -192,6 +192,11 @@ const WORKTREE_RESULT_KEYS_BY_KIND = Object.fromEntries(
   ]),
 );
 const BEFORE_RESULT_KEYS = {
+  // COMPAT(workingCopyVcs): the fork's pluggable VCS providers add this hook; result keys mirror
+  // the request schema (binding + input), matching every other hook entry below.
+  "working-copy.create.before": new Set(
+    Object.keys(beforeSchemas["working-copy.create.before"].shape),
+  ),
   "agent.create.before": new Set(Object.keys(beforeSchemas["agent.create.before"].shape)),
   "agent.open.before": new Set(Object.keys(beforeSchemas["agent.open.before"].shape)),
   "workspace.create.before": new Set(Object.keys(beforeSchemas["workspace.create.before"].shape)),

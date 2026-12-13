@@ -131,7 +131,14 @@ export function useVcsFileCommands(input: {
   );
   return useMemo(
     () => ({
-      workspaceFileDragScope: { serverId, workspaceId },
+      workspaceFileDragScope: {
+        serverId,
+        workspaceId,
+        // COMPAT(workingCopyVcs): upstream v0.21.3 (#8574) requires resolvePath on the drag
+        // scope; the fork's VCS binding paths are already workspace-root-relative, so keep the
+        // pre-rebase identity behavior instead of upstream's subdirectory resolution.
+        resolvePath: (path: string) => path,
+      },
       onCopyPath: copyPath,
       onCopyRelativePath: copyRelativePath,
       onDownload: downloadPath,

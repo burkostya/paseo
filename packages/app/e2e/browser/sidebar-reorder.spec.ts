@@ -578,7 +578,7 @@ test("status groups keep the selected overflow workspace visible without expandi
     const done = page.getByTestId("sidebar-status-group-rows-done");
     const rows = done.locator('[data-testid^="sidebar-workspace-row-"]');
     await expect(rows).toHaveCount(7);
-    await revealWorkspaces(done, "Show more");
+    await revealWorkspaces(done, "Show 5 more");
     await expect(rows).toHaveCount(12);
     await openWorkspaceRow(page, ids[9]!);
     await revealWorkspaces(done, "Show less");

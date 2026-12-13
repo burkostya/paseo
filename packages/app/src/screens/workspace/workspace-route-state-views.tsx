@@ -153,7 +153,7 @@ function ArchivedWorkspaceScreen({
   onUnarchive: () => void;
 }) {
   const { t } = useTranslation();
-  const { phase, error, recovery } = state.recovery;
+  const { phase, error, recovery, failedWorkspaceIds } = state.recovery;
   const unarchiving = phase === "unarchiving";
   const archivedAgo = useTimeAgo(useArchivedAt({ serverId, workspaceId: recovery.workspaceId }));
   // The host recreates the worktree, which is the one case where the branch is news.
@@ -188,10 +188,10 @@ function ArchivedWorkspaceScreen({
             </Text>
           </View>
         ) : null}
-        {recovery.failedWorkspaceIds.length > 0 ? (
+        {failedWorkspaceIds.length > 0 ? (
           <Text style={styles.error} testID="workspace-recovery-partial-failure">
             {t("workspace.route.recovery.partialFailure", {
-              count: recovery.failedWorkspaceIds.length,
+              count: failedWorkspaceIds.length,
             })}
           </Text>
         ) : null}

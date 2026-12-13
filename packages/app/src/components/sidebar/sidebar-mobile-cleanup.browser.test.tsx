@@ -158,6 +158,7 @@ function SidebarListHarness() {
       hasActiveProjectFilter={model.resolvedProjectFilters.length > 0}
       entriesStore={model.entriesStore}
       workspaceEntriesByKey={model.workspaceEntriesByKey}
+      allWorkspaceEntriesByKey={model.allWorkspaceEntriesByKey}
       collapsedProjectKeys={model.collapsedProjectKeys}
       onToggleProjectCollapsed={model.toggleProjectCollapsed}
       shortcutIndexByWorkspaceKey={model.shortcutModel.shortcutIndexByWorkspaceKey}

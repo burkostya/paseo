@@ -6,7 +6,17 @@ import {
 import { copyPluginExample } from "../support/helpers/plugin-fixture";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rename, rm, rmdir, symlink, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { type Locator, type Page } from "@playwright/test";
 import {
@@ -3787,7 +3797,6 @@ for (const width of [1400, 390]) {
         if (projectId) await client.removeProject(projectId);
         await client.close();
         if (root) {
-          const { rm } = await import("node:fs/promises");
           await rm(root, { recursive: true, force: true });
         }
         await repo.cleanup();
@@ -3995,7 +4004,6 @@ const externalVcsTest = test.extend({
   e2eDaemonEnvironment: [
     async ({ e2eDaemonConfig }, provide) => {
       void e2eDaemonConfig;
-      const { mkdtemp, rm } = await import("node:fs/promises");
       const { tmpdir } = await import("node:os");
       const directory = await mkdtemp(path.join(tmpdir(), "vcs-ui-forge-"));
       const script = `#!${process.execPath}
@@ -4753,7 +4761,6 @@ for (const width of [1400, 390]) {
         if (projectId) await client.removeProject(projectId);
         await client.close();
         if (root) {
-          const { rm } = await import("node:fs/promises");
           await rm(root, { recursive: true, force: true });
         }
         await repo.cleanup();
@@ -4947,7 +4954,6 @@ for (const width of [1400, 390]) {
           if (projectId) await client.removeProject(projectId);
           await client.close();
           if (root) {
-            const { rm } = await import("node:fs/promises");
             await rm(root, { recursive: true, force: true });
           }
           await repo.cleanup();
@@ -5323,7 +5329,6 @@ const jjPublicationTest = test.extend({
   e2eDaemonEnvironment: [
     async ({ e2eDaemonConfig }, provide) => {
       void e2eDaemonConfig;
-      const { mkdtemp, rm } = await import("node:fs/promises");
       const { tmpdir } = await import("node:os");
       const directory = await mkdtemp(path.join(tmpdir(), "jj-forge-ui-"));
       const script = `#!${process.execPath}

@@ -120,6 +120,35 @@ function areStringSetsEqual(left: ReadonlySet<string>, right: ReadonlySet<string
   return true;
 }
 
+/**
+ * COMPAT(workspaceHierarchyPlacement): structural fields the hierarchy seam reads from the
+ * hydrated descriptor map (parent links, project identity, display name). Everything else on a
+ * row — status, heartbeats, diff stats — may churn session-to-session without crossing the
+ * memo boundary that keeps the sidebar model stable across status updates.
+ */
+function haveSameHierarchyStructure(
+  previous: ReadonlyMap<string, SidebarWorkspaceEntry>,
+  next: ReadonlyMap<string, SidebarWorkspaceEntry>,
+): boolean {
+  if (previous.size !== next.size) return false;
+  for (const [key, entry] of next) {
+    const previousEntry = previous.get(key);
+    if (previousEntry === entry) continue;
+    if (
+      !previousEntry ||
+      previousEntry.serverId !== entry.serverId ||
+      previousEntry.workspaceId !== entry.workspaceId ||
+      previousEntry.projectId !== entry.projectId ||
+      previousEntry.projectViewKey !== entry.projectViewKey ||
+      previousEntry.parentWorkspaceId !== entry.parentWorkspaceId ||
+      previousEntry.name !== entry.name
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export interface SidebarDisplayModel {
   /**
    * Every project the sidebar could show, before any filter narrows it.
@@ -214,6 +243,22 @@ export function SidebarModelProvider({
     list.workspacePlacements,
     shouldHydrateWorkspaceEntries,
   );
+  // COMPAT(workspaceHierarchyPlacement): the hierarchy seam below reads structural fields from
+  // the hydrated map. Status-only churn must not cross this memo boundary — the upstream
+  // contract in sidebar-model.test.tsx keeps the sidebar model stable across session status
+  // updates — so retain the previous map while those fields are unchanged.
+  const previousHierarchyEntriesRef = useRef(workspaceEntriesByKey);
+  const hierarchyEntriesByKey = useMemo(() => {
+    const previous = previousHierarchyEntriesRef.current;
+    if (
+      previous !== workspaceEntriesByKey &&
+      haveSameHierarchyStructure(previous, workspaceEntriesByKey)
+    ) {
+      return previous;
+    }
+    previousHierarchyEntriesRef.current = workspaceEntriesByKey;
+    return workspaceEntriesByKey;
+  }, [workspaceEntriesByKey]);
   const projectsWithHierarchy = useMemo(
     () =>
       list.projects.map((project) => ({
@@ -221,12 +266,12 @@ export function SidebarModelProvider({
         workspaces: project.workspaces.map((workspace) => ({
           ...workspace,
           projectId:
-            workspaceEntriesByKey.get(workspace.workspaceKey)?.projectId ?? workspace.projectId,
+            hierarchyEntriesByKey.get(workspace.workspaceKey)?.projectId ?? workspace.projectId,
           parentWorkspaceId:
-            workspaceEntriesByKey.get(workspace.workspaceKey)?.parentWorkspaceId ?? null,
+            hierarchyEntriesByKey.get(workspace.workspaceKey)?.parentWorkspaceId ?? null,
         })),
       })),
-    [list.projects, workspaceEntriesByKey],
+    [list.projects, hierarchyEntriesByKey],
   );
   const resolvedProjectFilters = useMemo(
     () =>
@@ -332,9 +377,10 @@ export function SidebarModelProvider({
         collapsedProjectKeys,
         collapsedWorkspaceGroupKeys,
         // COMPAT(workspaceHierarchyPlacement): hierarchy traversal reads the unfiltered
-        // descriptor map; collapsed workspace keys fold tree rows.
-        workspaceEntriesByKey: filteredWorkspaceEntriesByKey,
-        allWorkspaceEntriesByKey: workspaceEntriesByKey,
+        // descriptor map through the structure-stable projection; collapsed workspace keys
+        // fold tree rows.
+        workspaceEntriesByKey: hierarchyEntriesByKey,
+        allWorkspaceEntriesByKey: hierarchyEntriesByKey,
         collapsedWorkspaceKeys,
       }),
     [
@@ -343,9 +389,8 @@ export function SidebarModelProvider({
       collapsedWorkspaceKeys,
       groupMode,
       pinnedCollapsed,
-      filteredWorkspaceEntriesByKey,
+      hierarchyEntriesByKey,
       structuralProjection.pinnedGroups,
-      workspaceEntriesByKey,
       workspaceGroups,
       workspacesCollapsed,
     ],
@@ -376,7 +421,7 @@ export function SidebarModelProvider({
       allProjects: projectsWithHierarchy,
       resolvedProjectFilters,
       hasProjectsBeforeFilter: projectsWithHierarchy.length > 0,
-      allWorkspaceEntriesByKey: workspaceEntriesByKey,
+      allWorkspaceEntriesByKey: hierarchyEntriesByKey,
       groupMode,
       workspaceGroups,
       projectIconTargets: structuralProjection.projectIconTargets,
@@ -398,7 +443,7 @@ export function SidebarModelProvider({
       resolvedProjectFilters,
       shortcutModel,
       structuralProjection,
-      workspaceEntriesByKey,
+      hierarchyEntriesByKey,
       toggleProjectCollapsed,
       workspaceGroups,
     ],

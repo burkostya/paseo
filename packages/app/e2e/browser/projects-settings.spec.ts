@@ -487,7 +487,7 @@ test.describe("Projects settings — error UX", () => {
 
 async function openCompactProjects(page: Page): Promise<void> {
   await gotoAppShell(page);
-  await openCompactSettings(page, buildOpenProjectRoute());
+  await openCompactSettings(page, buildNewWorkspaceRoute({ serverId: getServerId() }));
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   await expect(page).toHaveURL(buildProjectsSettingsRoute(getServerId()));
 }
