@@ -1573,7 +1573,7 @@ describe("actions and keybindings", () => {
 
 it("registers VCS actions by server ID and cleans up their contributions", async () => {
   const plugin = runPluginClientBundle(
-    "external-vcs",
+    { serverId: "test-host", pluginId: "external-vcs" },
     bundle(`
     const remove = plugin.addVcsContribution({ providerId: "external", title: "External", ComparisonSettings() { return null; }, ProjectSource() { return null; }, repositoryUrl() { return null; }, workingCopy: { Form() { return null; }, validate() { return null; } }, comparisons: [{ id: "index", title: "Index" }], resolveComparison() { return { comparison: { kind: "working-copy" }, reviewScope: "index" }; }, actions: [{ id: "change.describe", title: "Describe", contexts: ["workspace", "revision"], fileContexts: ["file", "directory"], input() { return {}; } }] });
     plugin.addWorkspacePanel({ id: "remove-vcs", title: "Remove", icon: "X", Component() { remove(); return null; } });
@@ -1598,7 +1598,7 @@ it("registers VCS actions by server ID and cleans up their contributions", async
 it("rejects duplicate VCS action IDs and unsupported contexts", () => {
   expect(() =>
     runPluginClientBundle(
-      "invalid-vcs",
+      { serverId: "test-host", pluginId: "invalid-vcs" },
       bundle(`
     plugin.addVcsContribution({ providerId: "external", title: "External", actions: [{ id: "describe", title: "Describe", contexts: ["workspace"], input() { return {}; } }, { id: "describe", title: "Again", contexts: ["workspace"], input() { return {}; } }] });
   `),
@@ -1607,7 +1607,7 @@ it("rejects duplicate VCS action IDs and unsupported contexts", () => {
   ).toThrow("Duplicate VCS action");
   expect(() =>
     runPluginClientBundle(
-      "invalid-vcs",
+      { serverId: "test-host", pluginId: "invalid-vcs" },
       bundle(`
     plugin.addVcsContribution({ providerId: "external", title: "External", actions: [{ id: "describe", title: "Describe", contexts: ["branch"], input() { return {}; } }] });
   `),
@@ -1619,7 +1619,7 @@ it("rejects duplicate VCS action IDs and unsupported contexts", () => {
 it("rejects duplicate VCS comparison IDs", () => {
   expect(() =>
     runPluginClientBundle(
-      "invalid-vcs",
+      { serverId: "test-host", pluginId: "invalid-vcs" },
       bundle(
         `plugin.addVcsContribution({ providerId: "external", title: "External", actions: [], comparisons: [{ id: "index", title: "Index" }, { id: "index", title: "Duplicate" }] });`,
       ),
@@ -1630,7 +1630,7 @@ it("rejects duplicate VCS comparison IDs", () => {
 
 it("registers opt-in VCS panel entry points and validates them", async () => {
   const plugin = runPluginClientBundle(
-    "external-vcs",
+    { serverId: "test-host", pluginId: "external-vcs" },
     bundle(
       `plugin.addVcsContribution({ providerId: "external", title: "External", actions: [], panels: [{ id: "details", title: "Details", icon: "Info", entryPoints: ["workspace", "command-center"], Component() { return null; } }] });`,
     ),
@@ -1645,7 +1645,7 @@ it("registers opt-in VCS panel entry points and validates them", async () => {
   expect(plugin.vcsContributions).toEqual([]);
   expect(() =>
     runPluginClientBundle(
-      "external-vcs",
+      { serverId: "test-host", pluginId: "external-vcs" },
       bundle(
         `plugin.addVcsContribution({ providerId: "external", title: "External", actions: [], panels: [{ id: "details", title: "Details", entryPoints: ["unknown"], Component() { return null; } }] });`,
       ),
@@ -1657,7 +1657,7 @@ it("registers opt-in VCS panel entry points and validates them", async () => {
 it("rejects unsupported VCS file contexts", () => {
   expect(() =>
     runPluginClientBundle(
-      "invalid-vcs",
+      { serverId: "test-host", pluginId: "invalid-vcs" },
       bundle(
         `plugin.addVcsContribution({ providerId: "external", title: "External", actions: [{ id: "act", title: "Act", contexts: ["workspace"], fileContexts: ["hunk"], input() { return {}; } }] });`,
       ),
@@ -1669,7 +1669,7 @@ it("rejects unsupported VCS file contexts", () => {
 it("rejects a non-callable VCS comparison resolver", () => {
   expect(() =>
     runPluginClientBundle(
-      "invalid-vcs",
+      { serverId: "test-host", pluginId: "invalid-vcs" },
       bundle(
         `plugin.addVcsContribution({ providerId: "external", title: "External", actions: [], resolveComparison: true });`,
       ),

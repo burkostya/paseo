@@ -98,6 +98,8 @@ export interface TimelineRewindIntent {
 export interface TimelinePrompt {
   seqStart: number;
   messageId: string | undefined;
+  /** The Paseo submission id, when the row was submitted by a client. */
+  clientMessageId: string | undefined;
   /** The provider's id for the prompt, when it differs from `messageId`. */
   providerMessageId: string | undefined;
   /** Submitted by Paseo; the provider knows it only once `providerMessageId` is attached. */

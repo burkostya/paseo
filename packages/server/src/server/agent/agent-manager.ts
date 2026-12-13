@@ -4159,22 +4159,26 @@ export class AgentManager {
     modeId: string,
     options?: { expectedProvider?: AgentProvider },
   ): Promise<AgentProviderNotice | null> {
-    return this.withLiveInteractiveSessionUnlocked(agentId, async (agent) => {
-      const previousMode = agent.currentModeId ?? agent.config.modeId;
-      const notice = (await agent.session.setMode(modeId)) ?? null;
-      await this.drainSessionEvents(agentId);
-      const currentMode = (await agent.session.getCurrentMode()) ?? modeId;
-      if ((previousMode ?? null) !== currentMode) this.clearAgentProfile(agent);
-      agent.config.modeId = currentMode ?? undefined;
-      agent.currentModeId = currentMode;
-      // Update runtimeInfo to reflect the new mode
-      if (agent.runtimeInfo) {
-        agent.runtimeInfo = { ...agent.runtimeInfo, modeId: currentMode };
-      }
-      this.touchUpdatedAt(agent);
-      this.emitState(agent);
-      return notice;
-    }, options);
+    return this.withLiveInteractiveSessionUnlocked(
+      agentId,
+      async (agent) => {
+        const previousMode = agent.currentModeId ?? agent.config.modeId;
+        const notice = (await agent.session.setMode(modeId)) ?? null;
+        await this.drainSessionEvents(agentId);
+        const currentMode = (await agent.session.getCurrentMode()) ?? modeId;
+        if ((previousMode ?? null) !== currentMode) this.clearAgentProfile(agent);
+        agent.config.modeId = currentMode ?? undefined;
+        agent.currentModeId = currentMode;
+        // Update runtimeInfo to reflect the new mode
+        if (agent.runtimeInfo) {
+          agent.runtimeInfo = { ...agent.runtimeInfo, modeId: currentMode };
+        }
+        this.touchUpdatedAt(agent);
+        this.emitState(agent);
+        return notice;
+      },
+      options,
+    );
   }
 
   async setAgentModel(
@@ -4193,27 +4197,31 @@ export class AgentManager {
     modelId: string | null,
     options?: { expectedProvider?: AgentProvider },
   ): Promise<void> {
-    return this.withLiveInteractiveSessionUnlocked(agentId, async (agent) => {
-      const previousModel = agent.config.model ?? agent.runtimeInfo?.model;
-      const normalizedModelId =
-        typeof modelId === "string" && modelId.trim().length > 0 ? modelId : null;
+    return this.withLiveInteractiveSessionUnlocked(
+      agentId,
+      async (agent) => {
+        const previousModel = agent.config.model ?? agent.runtimeInfo?.model;
+        const normalizedModelId =
+          typeof modelId === "string" && modelId.trim().length > 0 ? modelId : null;
 
-      const selection = await agent.session.setModel?.(normalizedModelId);
-      await this.drainSessionEvents(agentId);
+        const selection = await agent.session.setModel?.(normalizedModelId);
+        await this.drainSessionEvents(agentId);
 
-      // A reset clears the preference even when the provider retains its active model.
-      let effectiveModelId = normalizedModelId;
-      if (normalizedModelId !== null && selection) effectiveModelId = selection.model;
+        // A reset clears the preference even when the provider retains its active model.
+        let effectiveModelId = normalizedModelId;
+        if (normalizedModelId !== null && selection) effectiveModelId = selection.model;
 
-      if ((previousModel ?? null) !== effectiveModelId) this.clearAgentProfile(agent);
-      agent.config.model = effectiveModelId ?? undefined;
-      if (agent.runtimeInfo) {
-        agent.runtimeInfo = { ...agent.runtimeInfo, model: effectiveModelId };
-      }
-      this.refreshSessionPersistence(agent);
-      this.touchUpdatedAt(agent);
-      this.emitState(agent);
-    }, options);
+        if ((previousModel ?? null) !== effectiveModelId) this.clearAgentProfile(agent);
+        agent.config.model = effectiveModelId ?? undefined;
+        if (agent.runtimeInfo) {
+          agent.runtimeInfo = { ...agent.runtimeInfo, model: effectiveModelId };
+        }
+        this.refreshSessionPersistence(agent);
+        this.touchUpdatedAt(agent);
+        this.emitState(agent);
+      },
+      options,
+    );
   }
 
   async setAgentThinkingOption(
@@ -4232,37 +4240,42 @@ export class AgentManager {
     thinkingOptionId: string | null,
     options?: { expectedProvider?: AgentProvider },
   ): Promise<AgentProviderNotice | null> {
-    return this.withLiveInteractiveSessionUnlocked(agentId, async (agent) => {
-      const previousThinking = agent.config.thinkingOptionId ?? agent.runtimeInfo?.thinkingOptionId;
-      const normalizedThinkingOptionId =
-        typeof thinkingOptionId === "string" && thinkingOptionId.trim().length > 0
-          ? thinkingOptionId
-          : null;
+    return this.withLiveInteractiveSessionUnlocked(
+      agentId,
+      async (agent) => {
+        const previousThinking =
+          agent.config.thinkingOptionId ?? agent.runtimeInfo?.thinkingOptionId;
+        const normalizedThinkingOptionId =
+          typeof thinkingOptionId === "string" && thinkingOptionId.trim().length > 0
+            ? thinkingOptionId
+            : null;
 
-      let notice: AgentProviderNotice | null = null;
-      if (agent.session.setThinkingOption) {
-        notice = (await agent.session.setThinkingOption(normalizedThinkingOptionId)) ?? null;
-      }
-      await this.drainSessionEvents(agentId);
+        let notice: AgentProviderNotice | null = null;
+        if (agent.session.setThinkingOption) {
+          notice = (await agent.session.setThinkingOption(normalizedThinkingOptionId)) ?? null;
+        }
+        await this.drainSessionEvents(agentId);
 
-      let effectiveThinkingOptionId = normalizedThinkingOptionId;
-      const runtimeInfo = await agent.session.getRuntimeInfo();
-      if (runtimeInfo.thinkingOptionId !== undefined) {
-        effectiveThinkingOptionId = runtimeInfo.thinkingOptionId;
-      }
+        let effectiveThinkingOptionId = normalizedThinkingOptionId;
+        const runtimeInfo = await agent.session.getRuntimeInfo();
+        if (runtimeInfo.thinkingOptionId !== undefined) {
+          effectiveThinkingOptionId = runtimeInfo.thinkingOptionId;
+        }
 
-      if ((previousThinking ?? null) !== effectiveThinkingOptionId) this.clearAgentProfile(agent);
-      agent.config.thinkingOptionId = effectiveThinkingOptionId ?? undefined;
-      if (agent.runtimeInfo) {
-        agent.runtimeInfo = {
-          ...agent.runtimeInfo,
-          thinkingOptionId: effectiveThinkingOptionId,
-        };
-      }
-      this.touchUpdatedAt(agent);
-      this.emitState(agent);
-      return notice;
-    }, options);
+        if ((previousThinking ?? null) !== effectiveThinkingOptionId) this.clearAgentProfile(agent);
+        agent.config.thinkingOptionId = effectiveThinkingOptionId ?? undefined;
+        if (agent.runtimeInfo) {
+          agent.runtimeInfo = {
+            ...agent.runtimeInfo,
+            thinkingOptionId: effectiveThinkingOptionId,
+          };
+        }
+        this.touchUpdatedAt(agent);
+        this.emitState(agent);
+        return notice;
+      },
+      options,
+    );
   }
 
   /**
@@ -4287,43 +4300,49 @@ export class AgentManager {
     requested: ProviderOptionsPatch,
     options?: { expectedProvider?: AgentProvider },
   ): Promise<void> {
-    return this.withLiveInteractiveSessionUnlocked(agentId, async (agent) => {
-      const previousOptions = agent.effectiveOptions;
-      const patch = this.convertLegacyOptions(agent.provider, requested);
-      let ended: ProviderOptionsPatch = {};
-      let sent: ProviderOptionsPatch = {};
-      if (Object.keys(patch).length > 0) {
-        // A provider that cannot apply options to a running agent must not store them either.
-        if (!agent.session.applyOptions) {
-          throw new ProviderOptionsValidationError(
-            agent.provider,
-            Object.keys(patch).map((key) => ({
-              path: [key],
-              message: "cannot change on a running session; it applies when the agent is opened",
-            })),
+    return this.withLiveInteractiveSessionUnlocked(
+      agentId,
+      async (agent) => {
+        const previousOptions = agent.effectiveOptions;
+        const patch = this.convertLegacyOptions(agent.provider, requested);
+        let ended: ProviderOptionsPatch = {};
+        let sent: ProviderOptionsPatch = {};
+        if (Object.keys(patch).length > 0) {
+          // A provider that cannot apply options to a running agent must not store them either.
+          if (!agent.session.applyOptions) {
+            throw new ProviderOptionsValidationError(
+              agent.provider,
+              Object.keys(patch).map((key) => ({
+                path: [key],
+                message: "cannot change on a running session; it applies when the agent is opened",
+              })),
+            );
+          }
+          const set = Object.fromEntries(
+            Object.entries(patch).filter(([, value]) => value != null),
           );
+          const resolved = this.effectiveOptionsFor(agent.provider, set);
+          sent = Object.fromEntries(Object.keys(patch).map((key) => [key, resolved[key] ?? null]));
+          const modelBefore = agent.runtimeInfo?.model;
+          ended = (await agent.session.applyOptions(sent)) ?? {};
+          // Changes the provider made on its own while applying are older than its final answer.
+          await this.drainSessionEvents(agentId);
+          await this.refreshRuntimeInfo(agent, { emit: false });
+          // An option can choose the model too, as an fx connection does. Reopening the agent on
+          // the earlier preference would send that model to the new connection.
+          const modelAfter = agent.runtimeInfo?.model;
+          if (agent.config.model && modelAfter && modelAfter !== modelBefore) {
+            agent.config.model = modelAfter;
+          }
         }
-        const set = Object.fromEntries(Object.entries(patch).filter(([, value]) => value != null));
-        const resolved = this.effectiveOptionsFor(agent.provider, set);
-        sent = Object.fromEntries(Object.keys(patch).map((key) => [key, resolved[key] ?? null]));
-        const modelBefore = agent.runtimeInfo?.model;
-        ended = (await agent.session.applyOptions(sent)) ?? {};
-        // Changes the provider made on its own while applying are older than its final answer.
-        await this.drainSessionEvents(agentId);
-        await this.refreshRuntimeInfo(agent, { emit: false });
-        // An option can choose the model too, as an fx connection does. Reopening the agent on
-        // the earlier preference would send that model to the new connection.
-        const modelAfter = agent.runtimeInfo?.model;
-        if (agent.config.model && modelAfter && modelAfter !== modelBefore) {
-          agent.config.model = modelAfter;
-        }
-      }
-      this.storeOptionsPatch({ agent, patch: { ...patch, ...ended } });
-      this.updateEffectiveOptions({ agent, sent, reported: ended });
-      if (!equal(previousOptions, agent.effectiveOptions)) this.clearAgentProfile(agent);
-      this.touchUpdatedAt(agent);
-      this.emitState(agent);
-    }, options);
+        this.storeOptionsPatch({ agent, patch: { ...patch, ...ended } });
+        this.updateEffectiveOptions({ agent, sent, reported: ended });
+        if (!equal(previousOptions, agent.effectiveOptions)) this.clearAgentProfile(agent);
+        this.touchUpdatedAt(agent);
+        this.emitState(agent);
+      },
+      options,
+    );
   }
 
   /** The config as the opened session left it: its own difference from the options it was given. */
@@ -4980,22 +4999,24 @@ export class AgentManager {
       // for live subscribers. Other event types are broadcast only, after the
       // timeline items emitted before them.
       if (event.type === "timeline") {
-        if (
-          event.item.type === "user_message" &&
-          event.item.clientMessageId &&
-          this.reconcileSubmittedPromptEcho(agent, event.item, event.turnId)
-        ) {
-          return;
-        }
-        this.touchUpdatedAt(agent);
-        const write = this.timeline
-          .ingest(
-            scope,
-            { item: event.item, provider: event.provider },
-            { publish: (commit) => this.publishTimelineEvent(agent.id, event, commit) },
-          )
-          .then((result) => this.reportUnpublished(agent.id, result));
-        this.trackTimelineWrite(agent.id, write);
+        void (async () => {
+          if (
+            event.item.type === "user_message" &&
+            event.item.clientMessageId &&
+            (await this.reconcileSubmittedPromptEcho(agent, event.item, event.turnId))
+          ) {
+            return;
+          }
+          this.touchUpdatedAt(agent);
+          const write = this.timeline
+            .ingest(
+              scope,
+              { item: event.item, provider: event.provider },
+              { publish: (commit) => this.publishTimelineEvent(agent.id, event, commit) },
+            )
+            .then((result) => this.reportUnpublished(agent.id, result));
+          this.trackTimelineWrite(agent.id, write);
+        })();
         return;
       }
       const timestamp = new Date().toISOString();
@@ -6673,13 +6694,22 @@ export class AgentManager {
   private async resolveRewindTarget(agentId: string, messageId: string): Promise<string> {
     const scope: TimelineScope = { agentId };
     const submittedRow = await this.timeline.findSubmittedPrompt(scope, messageId);
-    if (submittedRow?.item.type !== "user_message" || submittedRow.item.messageId !== messageId) {
+    // Fork extension (Pi command rewind): a submitted prompt without a provider acknowledgement
+    // can still rewind when the row carries only its clientMessageId.
+    if (
+      submittedRow?.item.type !== "user_message" ||
+      (submittedRow.item.messageId !== undefined && submittedRow.item.messageId !== messageId)
+    ) {
       return messageId;
     }
     if (!submittedRow.providerMessageId) {
       // Fork extension (Pi command rewind): an unacknowledged submitted prompt can rewind to a
       // checkpoint the provider captured for its slash command.
-      const resolved = await this.resolveSubmittedPromptRewindTarget(agentId, submittedRow);
+      const resolved = await this.resolveSubmittedPromptRewindTarget(
+        agentId,
+        submittedRow,
+        messageId,
+      );
       if (resolved) return resolved;
       throw new Error("Cannot rewind before the provider acknowledges the submitted prompt");
     }
@@ -6689,15 +6719,18 @@ export class AgentManager {
   private async resolveSubmittedPromptRewindTarget(
     agentId: string,
     submittedRow: AgentTimelineRow,
+    messageId: string,
   ): Promise<string | null> {
+    const submittedItem = submittedRow.item;
+    if (submittedItem.type !== "user_message") return null;
     const agent = this.requireSessionAgent(agentId);
     const targetIsActive =
       submittedRow.turnId !== undefined && submittedRow.turnId === agent.activeForegroundTurnId;
     if (targetIsActive || !agent.session.resolveRewindTarget) return null;
     const rows = await this.timeline.readRows({ agentId });
     return await agent.session.resolveRewindTarget({
-      messageId: submittedRow.item.clientMessageId ?? submittedRow.item.messageId,
-      text: submittedRow.item.text,
+      messageId,
+      text: submittedItem.text,
       timestamp: submittedRow.timestamp,
       precedingProviderMessageIds: rows.flatMap((row) => {
         if (row.seq >= submittedRow.seq) return [];

@@ -67,6 +67,7 @@ function makePlugin(serverId: string): InstalledPlugin {
     workspacePanels: [],
     actions: [],
     keybindings: [],
+    vcsContributions: [],
     commandCenterItems: [],
     clientSlashCommands: [],
     attachmentSources: [],

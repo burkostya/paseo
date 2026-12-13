@@ -1,12 +1,9 @@
 import { mkdir, mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
+import os, { tmpdir } from "node:os";
+import path, { join } from "node:path";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { setImmediate as waitForImmediate } from "node:timers/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import pino from "pino";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 
@@ -595,6 +592,38 @@ describe("PiCliRuntime", () => {
     let isStreaming = false;
     replyToCommands(child, (command) => {
       if (command.type === "prompt") {
+        const message = String(command.message ?? "");
+        if (message.startsWith("/paseo_command_checkpoint ")) {
+          // Fork extension (Pi command rewind): the checkpoint bridge extension answers
+          // through its command-result marker instead of starting a model run.
+          const payload = JSON.parse(
+            Buffer.from(message.slice("/paseo_command_checkpoint ".length), "base64url").toString(
+              "utf8",
+            ),
+          ) as { requestId: string; operation: string; text?: string };
+          const result =
+            payload.operation === "create"
+              ? {
+                  id: `cp-${payload.requestId}`,
+                  parentId: null,
+                  text: payload.text ?? "",
+                  timestamp: new Date().toISOString(),
+                }
+              : {};
+          child.stdout.write(
+            `${JSON.stringify({
+              type: "extension_ui_request",
+              id: `command-${payload.requestId}`,
+              method: "notify",
+              message: `PASEO_COMMAND_RESULT ${JSON.stringify({
+                requestId: payload.requestId,
+                ok: true,
+                result,
+              })}`,
+            })}\n`,
+          );
+          return { disposition: "handled" };
+        }
         isStreaming = true;
         return { disposition: "handled" };
       }
@@ -608,9 +637,13 @@ describe("PiCliRuntime", () => {
     onTestFinished(() => session.close());
 
     const reply = session.run("/ask hello");
-    // Pi acknowledges the command while its model run is starting, before agent_start.
-    await waitForImmediate();
-    await waitForImmediate();
+    // The fork's checkpoint bridge resolves before the command prompt reaches Pi; wait for
+    // the command itself, then let Pi acknowledge it while its model run starts.
+    await new Promise<void>((resolve) => {
+      onPiCommand(child, (command) => {
+        if (command.type === "prompt" && command.message === "/ask hello") resolve();
+      });
+    });
     child.stdout.write(`${JSON.stringify({ type: "agent_start" })}\n`);
     const message = { role: "assistant", content: [{ type: "text", text: "Hello" }] };
     const update = {

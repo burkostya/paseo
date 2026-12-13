@@ -462,7 +462,9 @@ describe("dispatchComposerAgentMessage", () => {
     expect(client.calls[0]).toMatchObject({
       agentId: "agent-with-error",
       text: "Continue",
-      options: { images: [], attachments: [] },
+      // Empty image lists are omitted from the send options (conditional
+      // spread in dispatchComposerAgentMessage); only attachments are sent.
+      options: { attachments: [] },
     });
     expect(stream.tail.get("agent-with-error")?.[0]).toMatchObject({
       kind: "user_message",

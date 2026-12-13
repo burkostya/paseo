@@ -1455,6 +1455,19 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
     });
   }
 
+  // Fork extension: gh's configured default repository can override the origin
+  // remote; probe it only outside a configured publication repository. A
+  // GitHubCommandError (e.g. no default configured) keeps the origin slug.
+  async function resolveDefaultRepoOverride(origin: string, cwd: string): Promise<string> {
+    try {
+      const selected = await run(["repo", "set-default", "--view"], { cwd });
+      return parseGitHubRemoteIdentity(selected)?.repo ?? origin;
+    } catch (error) {
+      if (error instanceof GitHubCommandError) return origin;
+      throw error;
+    }
+  }
+
   function getPollTargetKey(target: CurrentPullRequestLookup): string {
     return buildCacheKey({
       cwd: target.cwd,
@@ -2961,16 +2974,14 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
     async createPullRequest(input) {
       const origin = await deps.resolveOriginRepository(input.cwd);
       let slug = origin;
-      if (origin) {
+      // Fork extension: a configured publication repository is authoritative;
+      // probing gh's default repository would consume runner calls and could
+      // override the configured repository.
+      if (origin && !options.repositoryUrl) {
         // Only a configured default overrides origin. gh repo view also
         // selects remotes by name, even when the user has set no default.
-        try {
-          const selected = await run(["repo", "set-default", "--view"], { cwd: input.cwd });
-          slug = parseGitHubRemoteIdentity(selected)?.repo ?? origin;
-        } catch (error) {
-          if (!(error instanceof GitHubCommandError)) throw error;
-        }
-      } else {
+        slug = await resolveDefaultRepoOverride(origin, input.cwd);
+      } else if (!origin) {
         const repo = await getGitHubRepoView({ cwd: input.cwd, run });
         slug = repo?.owner?.login && repo.name ? `${repo.owner.login}/${repo.name}` : null;
       }
@@ -3003,7 +3014,7 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
         }),
         "{}",
       );
-      return { url: parsed.html_url ?? parsed.url, number: parsed.number };
+      return { url: pullRequestResponseUrl(parsed), number: parsed.number };
     },
 
     async mergePullRequest(input) {
@@ -3925,6 +3936,13 @@ async function readGitHubRepoView(
     cwd: options.cwd,
     emptyFallback: "{}",
   });
+}
+
+// Fork extension: gh may report the canonical PR link as `url` when `html_url`
+// is absent (e.g. GitHub Enterprise Server); keep createPullRequest under the
+// complexity budget by resolving the display URL here.
+function pullRequestResponseUrl(parsed: { url: string; html_url?: string }): string {
+  return parsed.html_url ?? parsed.url;
 }
 
 async function getGitHubRepoView(

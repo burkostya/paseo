@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { constants, existsSync, type Stats } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readlink, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);

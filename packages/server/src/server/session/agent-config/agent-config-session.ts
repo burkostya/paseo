@@ -181,7 +181,8 @@ export class AgentConfigSession {
       logFields: { agentId, requestId, config },
       failureText: "Failed to apply agent config",
       run: () =>
-        this.operations.applyBundle?.(agentId, config) ?? this.applyBundle(agentId, config, options),
+        this.operations.applyBundle?.(agentId, config) ??
+        this.applyBundle(agentId, config, options),
       emitResponse: (payload) => this.host.emit({ type: "agent.config.apply.response", payload }),
     });
   }

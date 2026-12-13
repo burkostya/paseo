@@ -574,7 +574,9 @@ export class AgentTimeline {
       const head = await this.requireHead(scope);
       if (head.rewind) throw new TimelineRewindPendingError(head.rewind);
       if (head.providerSwitch) throw new TimelineProviderSwitchPendingError(head.providerSwitch);
-      const target = (await this.prompts(scope)).find((prompt) => prompt.messageId === messageId);
+      const target = (await this.prompts(scope)).find(
+        (prompt) => prompt.messageId === messageId || prompt.clientMessageId === messageId,
+      );
       if (!target) throw new TimelineRewindTargetError(messageId);
       if (target.seqStart <= head.activeSegmentStartSeq) {
         throw new TimelineRewindSegmentBoundaryError(messageId);
@@ -900,6 +902,9 @@ function toTimelinePrompt(row: ProjectedTimelineRow): TimelinePrompt {
   return {
     seqStart: row.seqStart,
     messageId: item.messageId,
+    // Fork extension (Pi command rewind): a rewind can address a submitted prompt by its
+    // clientMessageId even before the provider acknowledges it with a messageId.
+    clientMessageId: item.clientMessageId,
     providerMessageId: row.providerMessageId,
     submitted: item.clientMessageId !== undefined,
   };

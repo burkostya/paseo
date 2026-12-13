@@ -5974,7 +5974,9 @@ it("uses the publication repository without probing a Git checkout", async () =>
     expect(runner.calls).toHaveLength(1);
     expect(runner.calls[0]).toMatchObject({
       args: expect.arrayContaining(["repos/acme/selected/pulls"]),
-      envOverlay: { GH_HOST: "github.test", GH_REPO: "github.test/acme/selected" },
+      // GH_REPO mirrors the configured repositoryUrl verbatim (long-standing
+      // fork behavior); the explicit repos/<slug> path routes this call.
+      envOverlay: { GH_HOST: "github.test", GH_REPO: "https://github.test/acme/selected" },
     });
   } finally {
     service.dispose();

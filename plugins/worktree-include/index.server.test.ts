@@ -67,8 +67,14 @@ function registerAfterHook() {
   return handler as (payload: PluginHookPayload<"working-copy.create.after">) => Promise<void>;
 }
 
-function gitBinding(root: string) {
-  return { providerId: "git", repositoryId: "repo-1", workingCopyId: "wc-1", root, cwd: root };
+function gitBinding(bindingRoot: string) {
+  return {
+    providerId: "git",
+    repositoryId: "repo-1",
+    workingCopyId: "wc-1",
+    root: bindingRoot,
+    cwd: bindingRoot,
+  };
 }
 
 const hookContext = { signal: new AbortController().signal } as PluginHookContext;

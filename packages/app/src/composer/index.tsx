@@ -2616,16 +2616,24 @@ function ComposerContentImpl({
         editingSession={editingSession}
         submissionError={sendErrorNode}
         value={textSource.getSnapshot()}
-        onChangeText={setUserInput}
+        onChangeText={handleUserInputChange}
         onSubmit={handleSubmit}
         hasExternalContent={hasExternalContent}
-        allowEmptySubmit={allowEmptySubmit}
-        submitButtonAccessibilityLabel={submitButtonAccessibilityLabel}
-        submitButtonTestID={submitButtonTestID}
+        allowEmptySubmit={allowEmptySubmit || isEmptySubmitAction}
+        submitButtonAccessibilityLabel={
+          isEmptySubmitAction
+            ? emptySubmitAction?.accessibilityLabel
+            : submitButtonAccessibilityLabel
+        }
+        submitButtonTestID={
+          isEmptySubmitAction
+            ? (emptySubmitAction?.testID ?? submitButtonTestID)
+            : submitButtonTestID
+        }
         submitIcon={submitIcon}
         isSubmitDisabled={isSubmitDisabled}
-        isSubmitLoading={isSubmitLoadingVisible}
-        preserveHeightOnSubmit={submitBehavior === "preserve-and-lock"}
+        isSubmitLoading={isSubmitLoadingVisible || isEmptySubmitActionLoading}
+        preserveHeightOnSubmit={submitBehavior === "preserve-and-lock" || isEmptySubmitAction}
         attachments={selectedAttachments}
         cwd={cwd}
         attachmentMenuItems={attachmentMenuItems}
@@ -2638,7 +2646,7 @@ function ComposerContentImpl({
         placeholder={messagePlaceholder}
         autoFocus={messageInputAutoFocus}
         autoFocusKey={`${serverId}:${agentId}:${autoFocusKey ?? ""}`}
-        disabled={isSubmitLoading}
+        disabled={isSubmitLoading || isEmptySubmitActionLoading}
         leftContent={leftContent}
         beforeVoiceContent={beforeVoiceContent}
         voiceModeContent={voiceModeContent}

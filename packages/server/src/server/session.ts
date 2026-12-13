@@ -9130,11 +9130,9 @@ export class Session {
           sessionLogger: this.sessionLogger,
           lifecycle: this.commandLifecycle,
           terminalManager: this.terminalManager,
-          serviceProxy: this.serviceProxy,
           scriptRuntimeStore: this.scriptRuntimeStore,
           getDaemonTcpPort: this.getDaemonTcpPort,
           getDaemonTcpHost: this.getDaemonTcpHost,
-          serviceProxyPublicBaseUrl: this.serviceProxyPublicBaseUrl,
           onScriptsChanged: (id, directory) =>
             this.workspaceScripts.emitStatusUpdate(id, directory),
         },
