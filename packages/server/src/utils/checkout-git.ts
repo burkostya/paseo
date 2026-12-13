@@ -3851,11 +3851,16 @@ export async function resolveCheckoutDiffBase(
   context?: CheckoutContext,
 ): Promise<string | null> {
   if (compare.mode === "uncommitted") return "HEAD";
-  const baseRef = compare.baseRef ?? (await getResolvedBaseRefForCwd(cwd, context));
+  // COMPAT(workingTreeComparison): an explicit base request wins over the base stored in worktree
+  // metadata (the fork's comparison picker selects bases directly). With no stored base, the
+  // default branch's display name maps to the exact ref the checkout selected, so comparisons do
+  // not re-resolve to a different remote than the selected default.
+  const resolution = await resolveBaseRefForCwd(cwd, context);
+  const baseRef = compare.baseRef ?? resolution.resolvedBaseRef;
   if (!baseRef) {
     return null;
   }
-  return resolveBestComparisonBaseRef(cwd, baseRef, context);
+  return resolveBestComparisonBaseRef(cwd, exactComparisonBaseRef(resolution, baseRef), context);
 }
 
 export interface ComparisonBaseResolution {

@@ -108,6 +108,7 @@ function makePlugin(
     workspacePanels: [],
     actions: [],
     keybindings: [],
+    vcsContributions: [],
     commandCenterItems: [],
     clientSlashCommands: [],
     attachmentSources: [],

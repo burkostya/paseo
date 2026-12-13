@@ -26,7 +26,9 @@ import type {
   PluginVcsActionContribution,
   PluginText,
 } from "@getpaseo/plugin/client";
-import { MoreHorizontal, Space, WrapText } from "lucide-react-native";
+import MoreHorizontal from "lucide-react-native/icons/ellipsis";
+import Space from "lucide-react-native/icons/space";
+import WrapText from "lucide-react-native/icons/text-wrap";
 import { Button } from "@/components/ui/button";
 import { PluginIconView } from "@/plugins/icons";
 import { mutedIconColorMapping } from "@/components/ui/icon-button-chrome";

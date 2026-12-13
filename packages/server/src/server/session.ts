@@ -3943,8 +3943,6 @@ export class Session {
   private dispatchWorkspaceAndProjectMessage(
     msg: SessionInboundMessage,
   ): Promise<void> | undefined {
-    const hierarchyPromise = this.dispatchWorkspaceExtensionsMessage(msg);
-    if (hierarchyPromise) return hierarchyPromise;
     switch (msg.type) {
       case "fetch_workspaces_request":
         return this.handleFetchWorkspacesRequest(msg);
@@ -3986,7 +3984,7 @@ export class Session {
       case "workspace.base_branch.set.request":
         return this.handleWorkspaceBaseBranchSetRequest(msg);
       default:
-        return undefined;
+        return this.dispatchWorkspaceExtensionsMessage(msg);
     }
   }
 

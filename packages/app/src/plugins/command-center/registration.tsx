@@ -111,7 +111,6 @@ export function PluginCommandCenterActions() {
     actions: vcsActions,
   });
 
-
   const actions = useMemo(() => {
     if (!serverId || !stateSource) return [];
     return buildPluginCommandCenterContributions({

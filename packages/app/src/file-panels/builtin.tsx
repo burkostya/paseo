@@ -22,7 +22,7 @@ function MarkdownPanel(props: BuiltinFilePanelProps) {
   return <TextFilePanel {...props} preview={MarkdownPreview} />;
 }
 
-function MermaidPanel(props: PluginFilePanelProps) {
+function MermaidPanel(props: BuiltinFilePanelProps) {
   return <TextFilePanel {...props} preview={MermaidPreview} />;
 }
 

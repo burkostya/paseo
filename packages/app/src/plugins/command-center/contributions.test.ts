@@ -413,8 +413,8 @@ describe("VCS workspace commands", () => {
       "vcs:external:edit",
     ]);
     expect(contributions[1].presentation).toMatchObject({ subtitle: "Workspace is stale" });
-    contributions[0].run();
-    contributions[1].run();
+    contributions[0].run?.();
+    contributions[1].run?.();
     expect(open.mock.calls).toEqual([["external", "change.describe"]]);
     expect(reportUnavailable.mock.calls).toEqual([["Workspace is stale"]]);
     expect(
@@ -450,7 +450,7 @@ describe("VCS workspace commands", () => {
       "vcs:external:publish",
       "vcs-view:external:publish",
     ]);
-    contributions[1].run();
+    contributions[1].run?.();
     expect(openView).toHaveBeenCalledWith("external", "publish");
     expect(open).not.toHaveBeenCalled();
   });

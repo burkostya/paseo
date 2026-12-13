@@ -10,7 +10,7 @@ import type { PluginVcsComparisonResult } from "@getpaseo/plugin/client";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { RefreshCw } from "lucide-react-native";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { withUnistyles } from "react-native-unistyles";
 import type {
   PluginVcsContext,

@@ -1,7 +1,11 @@
 import { readComparisonContext } from "./comparison-context.js";
 import { handleComparisonSettings } from "./comparison-settings.js";
 import { resolveWorktreeCreationIntent } from "../../resolve-worktree-creation-intent.js";
-import { resolveRepositoryDefaultBranch } from "../../../utils/checkout-git.js";
+import {
+  resolveRemoteBranchBaseRef,
+  resolveRepositoryDefaultBaseRef,
+  resolveRepositoryDefaultBranch,
+} from "../../../utils/worktree-base-ref.js";
 import { resolveWorkspaceVcsObservation } from "../../workspace-vcs-observation.js";
 import { parseDiff, highlightDiffFromHunks } from "../../utils/diff-highlighter.js";
 import type { ForgeResolver } from "../../../services/forge-resolver.js";
@@ -326,12 +330,14 @@ async function resolveCheckout(
     {
       forge: resolved.forge,
       forgeService: resolved.service,
-      fetchRef: () => Promise.reject(new Error("Resolving a checkout cannot fetch refs")),
+      resolveDefaultBaseRef: resolveRepositoryDefaultBaseRef,
       resolveDefaultBranch: async (cwd) => {
         const branch = await resolveRepositoryDefaultBranch(cwd);
         if (!branch) throw new Error("Select a repository default branch");
         return branch;
       },
+      fetchRef: () => Promise.reject(new Error("Resolving a checkout cannot fetch refs")),
+      resolveRemoteBranchBaseRef,
     },
   );
 }

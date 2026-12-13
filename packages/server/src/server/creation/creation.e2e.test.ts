@@ -953,7 +953,9 @@ test.each(["git", "jj"])(
           providerData: { version: 1, data: { unsupported: true } },
         },
       });
-      expect(rejected.error).toContain("no custom working-copy creation options");
+      // The providers define strict creation options (version 1 requires `branch`), so unknown
+      // keys are rejected by the provider's options schema and the host surfaces that error.
+      expect(rejected.error).toContain("unsupported");
       expect(rejected.workspace).toBeNull();
     } finally {
       await client.close();

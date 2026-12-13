@@ -1939,7 +1939,7 @@ function AgentComposer({
 
 /** A workspace tab's composer: `/exit` and `/clear` close or retarget the tab. */
 function PaneAgentComposer(props: AgentComposerProps) {
-  const { agentId, serverId, cwd, lastError } = props;
+  const { agentId, serverId, cwd, lastError, onAttentionPromptSend, onMessageSent } = props;
   const { t } = useTranslation();
   const isCompactFormFactor = useIsCompactFormFactor();
   const paneContext = usePaneContext();
